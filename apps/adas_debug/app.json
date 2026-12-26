@@ -1,0 +1,34 @@
+{
+  "id": "adas_debug",
+  "title": "ADAS Debug",
+  "description": "Read-only driver-assistance feed viewer",
+  "version": "0.3.0",
+  "vendor": "custom",
+  "loggingId": "OAJ3",
+  "iconGlyph": "A",
+  "language": "en",
+  "mguHmi": ["ID7"],
+  "signals": {
+    "de.bmw.infotainment.displaydataserver.DisplayDataServer": {
+      "_instances": "1",
+      "functionalLibraryData": "s"
+    },
+    "de.bmw.dass.TrafficSignRecognition": {"_instances":"1","_optional":"speed-limit sign","_broadcasts":["TrafficSignRecognition"]},
+    "de.bmw.dass.GapVehicleAhead": {"_instances":"1","_optional":"lead gap and front vehicle","GapVehicleDrivingAhead":"s","DataFrontVehicle":"s"},
+    "de.bmw.chassis.SteeringAngle": {"_instances":"1","_optional":"steering","ActualSteeringAngleDriver":"s"},
+    "de.bmw.infotainment.vehicle.CDS2": {"_instances":"1","_optional":"yaw","statusYawVelocityVehicle":"s"},
+    "de.bmw.dass.AssistedDrivingViewFunctionInput": {"_instances":"1","_optional":"ADV function callback","_broadcasts":["assistedDrivingViewFunctionInputIbVip"]},
+    "de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput": {"_instances":"1","_optional":"ADV lateral callback","_broadcasts":["lateralFunctionInputAssistedDrivingView"]},
+    "de.bmw.dass.driverassistanceapplications.AssistedDrivingViewLateralCollisionAvoidance": {"_instances":"1","_optional":"ADV lateral collision callback","_broadcasts":["assistedDrivingViewLcaInput"]},
+    "de.bmw.dass.pad.communication.ObjectListSuAAR": {"_instances":"1","_optional":"ADV object-list callback","_broadcasts":["suAARObjectList"]}
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "ADAS Debug",
+      "buttons": [["BTN_START", "Start"], ["BTN_STOP", "Stop"]]
+    }
+  ],
+  "settings": []
+}
