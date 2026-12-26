@@ -78,7 +78,7 @@ function sample(feed, payload) {
 // One proxy per interface, independent outcome per event. The pinned toolkit's
 // on() registers a notifier without watch()'s automatic getter.
 function subscribeFeedGroup(signals, feeds, receive, status) {
-    let proxy, cancelled = false, closing;
+    let proxy, cancelled = false, closing, cleanupUnknown = false;
     const ready = Promise.resolve().then(() => {
         if (!cancelled) return signals.proxy(feeds[0].iface, INSTANCE);
     }).then((handle) => {
@@ -88,11 +88,17 @@ function subscribeFeedGroup(signals, feeds, receive, status) {
         return Promise.all(feeds.map((feed) => Promise.resolve().then(() => {
             if (!cancelled) return signals.on(proxy, feed.name, (payload) => { if (!cancelled) receive(feed, payload); });
         }).then(() => { if (!cancelled) status(feed, true); }, () => { if (!cancelled) status(feed, false); })));
-    }).catch(() => { if (!cancelled) feeds.forEach((feed) => status(feed, false)); });
+    }).catch((error) => {
+        cleanupUnknown = !!error && error.code === 'ADAS_PROXY_CLEANUP_UNKNOWN';
+        if (!cancelled) feeds.forEach((feed) => status(feed, false, cleanupUnknown));
+    });
     return {
         shutdown() {
             cancelled = true;
-            if (!closing) closing = ready.then(() => { if (proxy) return proxy.shutdown(); });
+            if (!closing) closing = ready.then(() => {
+                if (cleanupUnknown) throw new Error('Proxy cleanup is unconfirmed');
+                if (proxy) return proxy.shutdown();
+            });
             return closing;
         },
     };

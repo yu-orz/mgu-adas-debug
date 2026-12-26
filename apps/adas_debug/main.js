@@ -35,7 +35,7 @@ mgu.run({
         ui.onClick('BTN_STOP', stop);
 
         const label = { idle: 'Not started', running: 'Capturing', stopping: 'Stopping', stopped: 'Stopped' };
-        const errors = { log: 'Cannot save local log', close: 'Could not close subscription' };
+        const errors = { log: 'Cannot save local log', close: 'Cleanup unconfirmed; restart blocked' };
         ctx.loop('MAIN', 3, () => {
             if (!eligible()) capture.stop();
             const s = capture.summary(), t = ctx.theme();

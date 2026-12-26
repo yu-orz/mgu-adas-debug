@@ -5,6 +5,28 @@ import os
 from pathlib import Path
 
 
+def signals_with_init_cleanup(source):
+    original = "    return nativeTick(() => someip.buildProxy(cfg, String(instance)).then((p) => p.init().then(() => p)), true);"
+    patched = """    return nativeTick(() => someip.buildProxy(cfg, String(instance)).then(async (p) => {
+        try {
+            await p.init();
+        } catch (initError) {
+            try {
+                await p.shutdown();
+            } catch (closeError) {
+                const error = new Error('Proxy cleanup after failed init is unconfirmed');
+                error.code = 'ADAS_PROXY_CLEANUP_UNKNOWN';
+                throw error;
+            }
+            throw initError;
+        }
+        return p;
+    }), true);"""
+    if source.count(original) != 1:
+        raise ValueError("Unexpected toolkit signals.proxy; use the revision pinned in README.md.")
+    return source.replace(original, patched)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", type=Path)
@@ -28,6 +50,10 @@ def main():
         ("'hmi': ['ID7', 'ID8'], 'brands': ['BMW']", "'hmi': ['ID7'], 'brands': ['BMW']"),
         ("for h, x, d in (('ID7', xml, uidesc), ('ID8', xml8, uidesc8)):",
          "for h, x, d in (('ID7', xml, uidesc),):"),
+        ("    if missing:\n        # what fit_to_unit took out", """    with open(os.path.join(src, 'javascript', 'kit', 'signals.js'), 'w', encoding='utf-8', newline='\\n') as f:
+        f.write(ADAS_SIGNALS_SOURCE)
+    if missing:
+        # what fit_to_unit took out"""),
     ):
         if source.count(old) != 1:
             parser.error("Unexpected toolkit builder; use the revision pinned in README.md.")
@@ -50,7 +76,11 @@ def main():
     elif catalog.exists():
         parser.error("Use a clean stage with no implicit catalog.")
     os.environ["MGU_SOMEIP_CATALOG"] = str(catalog)
-    env = {"__name__": "adas_debug_builder", "__file__": str(builder)}
+    try:
+        signals_source = signals_with_init_cleanup((stage / "kit" / "runtime" / "signals.js").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    env = {"__name__": "adas_debug_builder", "__file__": str(builder), "ADAS_SIGNALS_SOURCE": signals_source}
     exec(compile(source, str(builder), "exec"), env)
     base_manifest = env["manifest_for"]
 

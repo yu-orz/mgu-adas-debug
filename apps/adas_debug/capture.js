@@ -109,8 +109,12 @@ function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEE
         state.forEach((cell) => { if (cell.health !== 'omitted') cell.health = 'setup'; });
         for (const feeds of groups.values()) {
             try {
-                run.handles.push(subscribe(feeds, (feed, payload) => receive(run, feed, payload), (feed, ok) => {
-                    if (active(run)) state.get(feed.id).health = ok ? 'awaiting' : 'failed';
+                run.handles.push(subscribe(feeds, (feed, payload) => receive(run, feed, payload), (feed, ok, cleanupUnknown) => {
+                    if (!active(run)) return;
+                    if (cleanupUnknown) {
+                        feeds.forEach((failed) => { state.get(failed.id).health = 'failed'; });
+                        stop();
+                    } else state.get(feed.id).health = ok ? 'awaiting' : 'failed';
                 }));
             } catch (e) { feeds.forEach((feed) => { state.get(feed.id).health = 'failed'; }); }
         }
