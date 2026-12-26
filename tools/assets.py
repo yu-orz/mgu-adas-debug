@@ -7,7 +7,7 @@ import zlib
 app = Path(__file__).resolve().parents[1] / 'apps' / 'adas_debug'
 font = ImageFont.truetype('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc', 64, index=0)
 chars = set(map(chr, range(32, 127)))
-for src in ('dashboard.js', 'feeds.js'):
+for src in ('dashboard.js', 'feeds.js', 'decode.js'):
     chars.update(c for c in (app / src).read_text(encoding='utf8') if ord(c) > 127)
 metrics = {}
 pixels = bytearray()

@@ -54,4 +54,14 @@ function on(handle, name, onReceive) {
     return enqueue(() => handle.subscribe({ name, onReceive }));
 }
 
-module.exports = { proxy, on };
+// Brake indicator watch on a proxy owned and closed by subscribeFeedGroup.
+async function watch(handle, name, onReceive, onLost) {
+    if (handle.subscribeToAvailability) {
+        await enqueue(() => handle.subscribeToAvailability(available => {
+            if (!available) onLost();
+        }));
+    }
+    return on(handle, name, onReceive);
+}
+
+module.exports = { proxy, on, watch, loadConfig };

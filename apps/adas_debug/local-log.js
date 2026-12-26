@@ -41,12 +41,22 @@ function createLog(dir, expected) {
         const info = fs.statSync(expected);
         if (!appDataPermissions(info, process.geteuid(), process.getegid())) throw new Error('App data directory unavailable');
         if (records.length > FEEDS.length * PER_FEED) throw new Error('Log record limit exceeded');
-        const data = JSON.stringify({
+        const header = JSON.stringify({
             schema: 1,
             sourceDefinitions: FEEDS.map(({ id, iface, name }) => ({ id, iface, name, instance: INSTANCE })),
-            records: records.map(({ feed, receivedAtMs, values }) => ({ feed, receivedAtMs, values })),
-        }) + '\n';
-        if (Buffer.byteLength(data, 'utf8') > MAX_BYTES) throw new Error('Log size limit exceeded');
+        }).slice(0, -1) + ',"records":[';
+        // Retain the newest complete records when large object/lane samples fill the file.
+        const tail = ']}\n';
+        let bytes = Buffer.byteLength(header + tail);
+        const rows = [];
+        for (let i = records.length - 1; i >= 0; i--) {
+            const { feed, receivedAtMs, values } = records[i];
+            const row = JSON.stringify({ feed, receivedAtMs, values });
+            bytes += Buffer.byteLength(row) + (rows.length ? 1 : 0);
+            if (bytes > MAX_BYTES) break;
+            rows.push(row);
+        }
+        const data = header + rows.reverse().join(',') + tail;
         const target = path.join(expected, NAME);
         const temp = path.join(expected, TMP);
         // Exclusive fixed temp path: no symlink following or per-crash file buildup.

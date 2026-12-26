@@ -17,7 +17,7 @@ const { createCapture } = require(path.join(runtime, 'capture'));
 const configs = path.join(stage, 'someipInterfaces');
 fs.mkdirSync(configs, 0o700);
 for (const iface of new Set(FEEDS.map((feed) => feed.iface))) {
-    fs.writeFileSync(path.join(configs, iface.replace(/\./g, '_') + '.json'), JSON.stringify({ iface }), { flag: 'wx' });
+    fs.writeFileSync(path.join(configs, iface.replace(/\./g, '_') + '.json'), JSON.stringify(require('./fixtures').loadConfig(iface)), { flag: 'wx' });
 }
 
 const failingIface = FEEDS.find((feed) => feed.id === 'yaw').iface;
@@ -55,7 +55,7 @@ const driver = {
                     Promise.reject(new Error('Synthetic shutdown rejection')) : Promise.resolve();
             },
             getValue() { run.unexpected.push('getter'); },
-            subscribeToAvailability() { run.unexpected.push('availability'); },
+            subscribeToAvailability(fn) { handle.available = fn; },
             callMethod() { run.unexpected.push('method'); },
             setValue() { run.unexpected.push('setter'); },
         });
@@ -90,6 +90,14 @@ function checkCleanup(capture) {
     await until(() => nominal.summary().feeds.every((f) => f.health === 'awaiting'));
     assert.deepStrictEqual(trace.subscriptions.map(({ iface, name }) => [iface, name]).sort(),
         FEEDS.map(({ iface, name }) => [iface, name]).sort());
+    const brakes = trace.handles.filter(h => h.available);
+    assert.strictEqual(brakes.length, 2);
+    const sw = trace.subscriptions.find(s => s.name === 'InformationVehicleDrive');
+    sw.onReceive({ dummy2: 7 });
+    const latest = () => nominal.summary().feeds[FEEDS.findIndex(f => f.id === 'brake')].latest;
+    assert(latest().on);
+    brakes.find(h => h.iface === sw.iface).available(false);
+    assert.strictEqual(latest(), null);
     nominal.stop();
     await until(() => nominal.summary().phase === 'stopped');
     checkCleanup(nominal);

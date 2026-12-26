@@ -1,6 +1,7 @@
 'use strict';
 
 const { FEEDS } = require('./feeds');
+const { directions, lights, signLabels } = require('./decode');
 const bg = 0x071322, panel = 0x102337, track = 0x324a60;
 const white = 0xf3f8ff, muted = 0xa9bfd5, cyan = 0x58deff, amber = 0xffcf77;
 const raw = v => v === undefined ? '--' : String(v);
@@ -28,9 +29,19 @@ function interpret(summary) {
         return label + ' ' + detail + ' ' + (row.seen > 99999 ? '99999+' : row.seen);
     });
     const gap = data.gap.gapVehicleDrivingAhead, x = data.front.frontVehicleGapX;
-    const valid = [x, gap].filter(v => v !== undefined && v !== 65535);
-    const lead = !valid.length || (valid.includes(0) && valid.some(v => v > 0)) ? '不明' :
-        valid[0] === 0 ? 'なし' : 'あり';
+    const measurement = data.gap.statusMeasurementVehicleDrivingAhead;
+    const fine = !data.front.invalid && x > 0 && x < 4090;
+    const coarse = gap > 0 && gap < 250 && measurement >= 1 && measurement <= 4;
+    const distance = fine ? x / 16 : coarse ? gap : null;
+    const lead = distance !== null ? 'あり' : gap === 0 || measurement === 0 || x === 0 ? 'なし' : '不明';
+    const { brake, stage, adv, dds2, lateral, lca, objects, lines, lanes } = data;
+    const level = brake.on === undefined ? null : !brake.on ? 0 : stage.level > 0 ? stage.level : -1;
+    const lsa = lateral.lsa;
+    const assist = typeof lsa === 'string' ? /^(FOLLOW|HOO_|LANECHANGEASSISTANT|EMERGENCYSTOPASSISTANT|ACTIVE_CONTROL)/.test(lsa) :
+        [5, 12, 13, 14, 15, 16, 17, 18, 19, 20].includes(lsa);
+    const direction = typeof lca.direction === 'string' ? directions.indexOf(lca.direction) : lca.direction;
+    const event = data.light.code;
+    const light = typeof event === 'string' ? lights.indexOf(event) + 10 : event;
     const acc = data.acc;
     const code = acc.symbolACC === undefined ? acc.activeCruiseControl : acc.symbolACC;
     const state = [0, false, 'LDM_CAR_OFF'].includes(code) ? 'オフ' :
@@ -39,86 +50,124 @@ function interpret(summary) {
     const speed = cls > 0 && cls <= 30 && cls !== 29 && wd === 1 && (unit === 0 || unit === 1) ? cls * 5 : null;
     return {
         status,
-        lead, gap, x, measurement: data.gap.statusMeasurementVehicleDrivingAhead,
-        distance: lead === 'あり' ? valid[0] : null,
-        state, code, bars: acc.bars, speed, cls, unit, wd,
+        lead, gap, x, measurement, distance, kind: data.kind.type,
+        set: dds2.color !== 0 && dds2.set > 0 ? dds2.set : acc.set > 0 && acc.set < 400 ? acc.set :
+            adv.set > 0 && adv.state !== 0 ? adv.set : undefined,
+        state, code, bars: acc.bars === undefined ? adv.bars : acc.bars, speed, cls, unit, wd,
+        velocity: data.velocity.raw, level, sw: brake.raw, stage: stage.raw,
+        lsa, assist, direction, lca, objects, lines, lanes, adv,
+        event, light, lamp: data.lamp, signs: data.camera.signs,
         steering: data.steering.raw, yaw: data.yaw.raw, debug,
     };
 }
 
+const green = 0x51e4a5, orange = 0xff923d, red = 0xff575c;
 function draw(cv, d) {
     const { rect, text, circle } = cv;
+    const center = (v, x, y, size, color) => text(v, x, y, size, color || white, true);
+    const fit = (v, x, y, size, width, color) => {
+        const str = String(v);
+        const units = Array.from(str).reduce((n, c) => n + (c.charCodeAt(0) > 127 || /[MW]/.test(c) ? 1 : 0.72), 0);
+        center(str, x, y, Math.min(size, Math.floor(width / units)), color);
+    };
     rect(0, 0, 1600, 520, bg);
-    rect(24, 16, 572, 386, panel);
-    rect(610, 16, 350, 386, panel);
-    rect(974, 16, 268, 386, panel);
-    rect(1256, 16, 320, 386, panel);
+    rect(16, 12, 408, 382, panel);
+    rect(1176, 12, 408, 382, panel);
+    center('自車速度', 122, 53, 26, muted);
+    center(d.velocity === undefined ? '--' : Math.round(d.velocity / 64), 122, 132, 82, white);
+    center('km/h  推定', 122, 167, 22, cyan);
+    fit('生値 ' + raw(d.velocity), 122, 197, 19, 194, muted);
+    circle(317, 92, 67, d.speed ? red : track);
+    circle(317, 92, 56, d.speed ? white : panel);
+    center(d.speed || '--', 317, 111, 54, d.speed ? bg : muted);
+    center('制限 ' + (d.speed ? d.unit ? 'mph' : 'km/h' : '--'), 317, 182, 20, white);
+    center([d.cls, d.unit, d.wd].map(raw).join('/'), 317, 205, 17, muted);
+    rect(42, 220, 355, 2, track);
+    fit('ACC  ' + d.state + '  ' + raw(d.code), 139, 263, 23, 224, white);
+    center('設定速', 111, 315, 25, muted);
+    fit(raw(d.set), 110, 370, 53, 175, cyan);
+    center('設定車間  ' + raw(d.bars), 309, 313, 24, muted);
+    const count = d.bars > 4 && d.bars <= 6 ? 6 : 4;
+    const step = Math.floor(180 / count);
+    for (let i = 0; i < count; i++) rect(220 + i * step, 340, step - 6, 22, i < d.bars && d.bars <= count ? cyan : track);
+    fit('XCC ' + raw(d.adv.state), 319, 263, 20, 151, muted);
 
-    text('先行車', 52, 69, 34, white);
-    text('推定', 176, 68, 23, amber);
-    text(d.lead, 50, 151, 70, d.lead === 'あり' ? cyan : white);
-    text('車間生値  単位未確認', 52, 213, 23, muted);
-    text('gap', 52, 269, 28, muted);
-    text(raw(d.gap), 144, 270, 43, white);
-    text('gapX', 52, 328, 28, muted);
-    text(raw(d.x), 144, 329, 43, white);
-    text('測定状態  ' + raw(d.measurement), 52, 377, 23, muted);
-
-    function car(y, color) {
-        rect(419, y, 72, 60, color);
-        rect(411, y + 20, 88, 36, color);
-        rect(427, y + 6, 56, 17, bg);
-        rect(418, y + 38, 15, 7, bg);
-        rect(477, y + 38, 15, 7, bg);
-    }
-    for (let y = 45; y < 330; y += 48) {
-        rect(359, y, 5, 30, track);
-        rect(546, y, 5, 30, track);
-    }
-    car(274, white);
-    text('自車', 455, 377, 23, muted, true);
-    if (d.distance !== null) {
-        const y = 192 - Math.round(144 * Math.min(1, d.distance / 200));
-        car(y, cyan);
-        rect(452, y + 68, 6, 198 - y, cyan);
-    }
-
-    text('ACC', 643, 69, 34, white);
-    text('表示推定', 743, 68, 23, amber);
-    text(d.state, 785, 155, 67, d.state === 'オン' ? cyan : white, true);
-    text('生値  ' + raw(d.code), 785, 202, 22, muted, true);
-    text('設定車間', 643, 265, 29, white);
-    const bars = d.bars <= 4 ? d.bars : null;
-    text(bars === null ? '--' : bars + ' 段', 875, 265, 32, cyan, true);
-    for (let i = 0; i < 4; i++) rect(644 + i * 73, 293, 63, 29, i < bars ? cyan : track);
-    text('バー生値  ' + raw(d.bars), 643, 377, 23, muted);
-
-    text('制限速度', 1108, 69, 33, white, true);
-    circle(1108, 192, 97, d.speed ? 0xf34c4c : track);
-    circle(1108, 192, 83, d.speed ? white : panel);
-    text(d.speed || '--', 1108, 217, 72, d.speed ? bg : muted, true);
-    text(d.speed ? (d.unit === 0 ? 'km/h' : 'mph') + '  推定' : '判定待ち', 1108, 329, 25, amber, true);
-    text('生値 ' + [d.cls, d.unit, d.wd].map(raw).join('/'), 1108, 377, 22, muted, true);
-
-    function motion(label, v, range, y) {
-        text(label, 1282, y, 31, white);
-        text('推定', 1502, y, 22, amber);
-        const value = v === undefined ? '--' : (v > 0 ? '+' : '') + Number(v.toFixed(2));
-        text(value, 1416, y + 64, value.length > 7 ? 42 : 54, cyan, true);
-        rect(1286, y + 84, 260, 10, track);
-        if (v !== undefined) {
-            const dx = Math.round(130 * Math.max(-1, Math.min(1, v / range)));
-            if (dx) rect(1416 + Math.min(0, dx), y + 84, Math.abs(dx), 10, cyan);
+    center('先行車  ' + d.lead + '   /   推定', 800, 36, 24, muted);
+    center(d.distance === null ? '-- m' : Number(d.distance.toFixed(1)) + ' m', 800, 87, 49, cyan);
+    center('gap ' + raw(d.gap) + '   gapX ' + raw(d.x) + '   状態 ' + raw(d.measurement), 800, 116, 19, muted);
+    center('物体 ' + raw(d.objects.count), 520, 31, 20, muted);
+    fit('車種 ' + raw(d.kind), 520, 57, 18, 164, muted);
+    fit('ADV 距離 ' + raw(d.adv.distance), 520, 83, 17, 164, muted);
+    center('操舵支援', 1064, 39, 22, muted);
+    fit((d.assist ? '作動 ' : '') + raw(d.lsa), 1064, 72, 23, 188, d.assist ? green : white);
+    const car = (x, y, w, color, braking) => {
+        rect(x - w, y + 17, w * 2, 30, color);
+        rect(x - w + 8, y + 8, w * 2 - 16, 12, color);
+        rect(x - w + 13, y, w * 2 - 26, 14, color);
+        rect(x - w + 17, y + 5, w * 2 - 34, 12, panel);
+        for (const edge of [x - w + 4, x + w - 19]) {
+            rect(edge, y + 27, 15, 7, braking ? red : bg);
+            rect(edge, y + 47, 15, 5, track);
         }
-        rect(1414, y + 78, 4, 22, white);
-        text('生値  ' + raw(v), 1416, y + 131, 19, muted, true);
+        rect(x - 10, y + 35, 20, 6, panel);
+    };
+    for (const side of ['Left', 'Right']) {
+        const left = side === 'Left', dir = left ? -1 : 1;
+        const key = side.toLowerCase(), line = d.lines[key], lane = d.lanes[side];
+        const warn = d.direction === 3 || d.direction === (left ? 1 : 2);
+        const change = d.lca[side], alert = typeof change === 'string' ? /^WARNING/.test(change) : change > 0;
+        const color = warn ? orange : !line ? track : d.assist ? green : white;
+        const offset = line ? Math.min(180, Math.max(70, Math.round(Math.abs(line.y) * 70))) : 130;
+        const dashed = !line || line.dash || [1, 3, 'DASHED', 'DOTTED'].includes(line.type);
+        for (let y = 136; y < 359; y++) {
+            if (dashed && (y - 136) % 46 > 27) continue;
+            const dx = Math.round(offset * (0.61 + (y - 136) / 550));
+            rect(800 + dir * dx - 3, y, line || warn ? 7 : 3, 1, color);
+        }
+        const x = 800 + dir * 251;
+        fit((left ? '左' : '右') + '境界 ' + (line ? line.y + ' / ' + raw(line.type) : '--'), x, 122, 19, 211, color);
+        const obj = d.objects[key];
+        if (obj) {
+            const y = 253 - Math.round(Math.min(obj.x / 6000, 1) * 108);
+            car(x, y, 36, cyan, ['ON', 2, 3].includes(obj.brake));
+            fit('x ' + obj.x + '  y ' + raw(obj.y), x, y + 74, 18, 210, muted);
+            fit('灯 ' + raw(obj.brake), x, y + 96, 16, 180, muted);
+        }
+        fit('隣 ' + (lane ? raw(lane.type) + '/' + lane.p : '--') + '  変更 ' + raw(change), x, 383, 18, 221, alert ? orange : muted);
     }
-    motion('操舵角', d.steering, 180, 57);
-    motion('ヨー', d.yaw, 30, 247);
+    const ego = d.objects.ego;
+    if (d.distance !== null || (d.lead === '不明' && ego)) {
+        const y = 215 - Math.round(Math.min(1, (d.distance === null ? ego.x / 100 : d.distance) / 80) * 83);
+        car(800, y, 38, cyan, ego && ['ON', 2, 3].includes(ego.brake));
+        rect(798, y + 56, 4, 288 - y - 56, track);
+    }
+    car(800, 296, 52, white, !!d.level);
+    const departure = ['なし', '左', '右', '両側'][d.direction] || '';
+    fit('逸脱 ' + departure + raw(d.lca.direction) + '   x ' + raw(ego && ego.x) + '  灯 ' + raw(ego && ego.brake), 800, 383, 19, 270, d.direction ? orange : muted);
 
-    text(d.status, 36, 452, 21, amber);
-    text('状態 / 受信数', 36, 493, 20, muted);
-    d.debug.forEach((line, i) => text(line, 238 + (i % 5) * 270, i < 5 ? 452 : 493, 21, muted));
+    center('ブレーキ  ' + (d.level === null ? '--' : d.level ? 'オン' : 'オフ'), 1380, 53, 29);
+    if (d.level !== null) {
+        circle(1247, 94, 19, d.level ? red : muted);
+        if (!d.level) circle(1247, 94, 14, panel);
+        if (d.level !== -1) for (let i = 0; i < 3; i++) rect(1290 + i * 84, 80, 74, 28, i < d.level ? red : track);
+    }
+    fit('生値 ' + raw(d.sw) + ' / ' + raw(d.stage), 1380, 146, 20, 365, muted);
+    rect(1200, 163, 360, 2, track);
+    const label = ['予測なし', '不確実', '赤', '赤黄', '黄', '青', '青点滅', '右上矢印', '右下矢印'][d.light - 10];
+    fit('信号機 ' + (label || '--') + '  ' + raw(d.event), 1380, 205, 25, 366, white);
+    fit('カメラ灯色 ' + raw(d.lamp.color) + '  品質 ' + raw(d.lamp.quality), 1380, 238, 19, 360, muted);
+    const signs = d.signs || ['--'];
+    const meaning = signLabels[String(signs[0]).split(' ')[0]];
+    fit('標識 ' + (meaning ? meaning + '  ' : '') + signs.join(' / '), 1380, 279, 24, 366, amber);
+    rect(1200, 298, 360, 2, track);
+    for (const pair of [[1280, '操舵角', d.steering], [1470, 'ヨー', d.yaw]]) {
+        center(pair[1] + ' 生値', pair[0], 331, 20, muted);
+        fit(raw(pair[2]), pair[0], 375, 36, 182, cyan);
+    }
+
+    fit(d.status, 106, 448, 22, 195, amber);
+    center('状態 / 受信数', 106, 487, 19, muted);
+    d.debug.forEach((line, i) => text(line, 222 + (i % 5) * 275, 424 + Math.floor(i / 5) * 28, 19, muted));
 }
 
 module.exports = { interpret, draw };

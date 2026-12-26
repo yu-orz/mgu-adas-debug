@@ -36,7 +36,10 @@ const log = { info() {}, debug() {}, warn: assert.fail, error: assert.fail };
 const ui = new kit.Ui({ rhmiApplication: { getByName: name => buttons[name], getResourceBundle: () => bundle } }, log);
 const emit = new Map();
 let opened = 0, closed = 0;
+const { loadConfig, samples } = require('./fixtures');
 const signals = {
+    loadConfig,
+    async watch(proxy, name, fn) { await this.on(proxy, name, fn); },
     proxy(iface, instance) {
         assert.strictEqual(instance, '1');
         opened++;
@@ -44,7 +47,6 @@ const signals = {
     },
     on(handle, field, fn) {
         const feed = FEEDS.find(f => f.iface === handle.iface && f.name === field);
-        if (feed.id === 'lca') return Promise.reject(new Error('fixture'));
         emit.set(feed.id, fn);
     },
 };
@@ -74,15 +76,15 @@ async function expect(name, predicate) {
         await expect('idle', d => d.status === '開始待ち');
         assert.strictEqual(opened, 0);
         buttons.BTN_START.emit('action');
-        await expect('awaiting', d => d.debug.includes('LCA 失敗 0') && d.debug.includes('ACC 待機 0'));
+        await expect('awaiting', d => d.debug.includes('LCA 待機 0') && d.debug.includes('ACC 待機 0'));
         emit.get('acc')({ activeCruiseControl: { symbolACC: 1, bars: 3 }, vin: 'SYNTHETIC_TEST_ID' });
         emit.get('sign')({ presentClassLimitSpeed: 10, unitOfMeasurementSpeedLimit: 0, presentWithdrawalLimitSpeed: 1 });
-        emit.get('gap')({ gapVehicleDrivingAhead: 48, statusMeasurementVehicleDrivingAhead: 1 });
-        emit.get('front')({ frontVehicleGapX: 116 });
+        emit.get('gap')({ gapVehicleDrivingAhead: 29, statusMeasurementVehicleDrivingAhead: 1 });
+        emit.get('front')({ frontVehicleGapX: 456 });
         emit.get('steering')(-36.5);
         emit.get('yaw')(7.8);
-        emit.get('lateral')({});
-        await expect('received', d => d.speed === 50 && d.state === 'オン' && d.debug.includes('横方向 通知のみ 1'));
+        for (const id of Object.keys(samples)) emit.get(id)(samples[id]);
+        await expect('received', d => d.speed === 50 && d.state === 'オン' && d.level === 2 && d.assist && d.distance === 28.5);
         emit.get('front')({});
         emit.get('gap')(null);
         emit.get('acc')({ activeCruiseControl: { symbolACC: 'LDM_CAR_OFF', bars: 0 } });

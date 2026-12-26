@@ -6,20 +6,40 @@ const FEEDS = [
         name: 'functionalLibraryData' },
     { id: 'sign', label: '標識', iface: 'de.bmw.dass.TrafficSignRecognition', name: 'TrafficSignRecognition', event: true,
         members: ['presentClassLimitSpeed', 'unitOfMeasurementSpeedLimit', 'presentWithdrawalLimitSpeed'], max: 255 },
-    { id: 'gap', label: '車間', iface: 'de.bmw.dass.GapVehicleAhead', name: 'GapVehicleDrivingAhead',
+    { id: 'gap', ttl: 1500, label: '車間', iface: 'de.bmw.dass.GapVehicleAhead', name: 'GapVehicleDrivingAhead',
         members: ['gapVehicleDrivingAhead', 'statusMeasurementVehicleDrivingAhead'], max: 65535 },
-    { id: 'front', label: '前方', iface: 'de.bmw.dass.GapVehicleAhead', name: 'DataFrontVehicle',
+    { id: 'front', ttl: 1000, label: '前方', iface: 'de.bmw.dass.GapVehicleAhead', name: 'DataFrontVehicle',
         members: ['frontVehicleGapX'], max: 65535 },
     { id: 'steering', label: '操舵', iface: 'de.bmw.chassis.SteeringAngle', name: 'ActualSteeringAngleDriver', scalar: true },
     { id: 'yaw', label: 'ヨー', iface: 'de.bmw.infotainment.vehicle.CDS2', name: 'statusYawVelocityVehicle', scalar: true },
     { id: 'adv', label: 'ADV', iface: 'de.bmw.dass.AssistedDrivingViewFunctionInput',
-        name: 'assistedDrivingViewFunctionInputIbVip', event: true, candidate: true },
-    { id: 'lateral', label: '横方向', iface: 'de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput',
-        name: 'lateralFunctionInputAssistedDrivingView', event: true, candidate: true },
-    { id: 'lca', label: 'LCA', iface: 'de.bmw.dass.driverassistanceapplications.AssistedDrivingViewLateralCollisionAvoidance',
-        name: 'assistedDrivingViewLcaInput', event: true, candidate: true },
-    { id: 'objects', label: '物体', iface: 'de.bmw.dass.pad.communication.ObjectListSuAAR',
-        name: 'suAARObjectList', event: true, candidate: true },
+        name: 'assistedDrivingViewFunctionInputIbVip', event: true },
+    { id: 'lateral', ttl: 1500, label: '横方向', iface: 'de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput',
+        name: 'lateralFunctionInputAssistedDrivingView', event: true },
+    { id: 'lca', ttl: 1000, label: 'LCA', iface: 'de.bmw.dass.driverassistanceapplications.AssistedDrivingViewLateralCollisionAvoidance',
+        name: 'assistedDrivingViewLcaInput', event: true },
+    { id: 'objects', ttl: 1000, label: '物体', iface: 'de.bmw.dass.pad.communication.ObjectListSuAAR',
+        name: 'suAARObjectList', event: true },
+    { id: 'brake', label: 'スイッチ', iface: 'de.bmw.powertrain.Powertrain',
+        name: 'InformationVehicleDrive', ttl: 1000, brake: true },
+    { id: 'stage', label: '制動段', iface: 'de.bmw.chassis.VehicleStabilizationManagement',
+        name: 'StabilizationManagement', ttl: 500, brake: true },
+    { id: 'velocity', label: '車速', iface: 'de.bmw.infotainment.vehicle.Vehicle2',
+        name: 'statusCarSpeed2', ttl: 1500 },
+    { id: 'dds2', label: '設定速', iface: 'de.bmw.infotainment.displaydata.DisplayDataServer2',
+        name: 'functionalLibraryData', ttl: 10000 },
+    { id: 'lines', label: '境界', iface: 'de.bmw.environmentalmodel.LaneBoundaries',
+        name: 'LaneBoundaries', ttl: 1000, event: true },
+    { id: 'lanes', label: '隣車線', iface: 'de.bmw.environmentalmodel.Lanes',
+        name: 'LanesDetection', ttl: 1000, event: true },
+    { id: 'camera', label: 'カメラ', iface: 'de.bmw.environmentalmodel.SignRecognitionFrontCamera',
+        name: 'TrafficSignRecognitionFrontCamera', ttl: 1500, event: true },
+    { id: 'light', label: '信号機', iface: 'de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl',
+        name: 'displayForesight', ttl: 1500 },
+    { id: 'lamp', label: '灯色', iface: 'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy',
+        name: 'RecognitionTrafficLightCamera', ttl: 1000, event: true },
+    { id: 'kind', label: '車種', iface: 'de.bmw.dass.GapVehicleAhead',
+        name: 'DataFrontVehicleExtended', ttl: 1000 },
 ];
 
 function packagedFeeds(manifest) {
@@ -33,11 +53,7 @@ function packagedFeeds(manifest) {
     });
 }
 
-function member(obj, name) {
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined;
-    const d = Object.getOwnPropertyDescriptor(obj, name);
-    return d && Object.prototype.hasOwnProperty.call(d, 'value') ? d.value : undefined;
-}
+const { member, decode, brakeDecoder } = require('./decode');
 
 function unsigned(v, max) { return Number.isInteger(v) && v >= 0 && v <= max; }
 
@@ -50,23 +66,28 @@ function accFields(payload) {
     if (typeof acc === 'boolean' || unsigned(acc, 255)) result.activeCruiseControl = acc === 0 ? 0 : acc;
     if (typeof symbol === 'boolean' || unsigned(symbol, 255) || symbol === 'LDM_CAR_OFF') result.symbolACC = symbol;
     if (unsigned(bars, 255)) result.bars = bars;
+    const set = member(payload, 'cruiseCtrlSpeedHUD');
+    if (unsigned(set, 999)) result.set = set;
     return Object.keys(result).length ? result : null;
 }
 
-function sample(feed, payload) {
+function sample(feed, payload, decoder) {
     const object = payload !== null && typeof payload === 'object';
-    if (feed.candidate || feed.scalar) {
+    if (feed.scalar) {
         // No public fixed struct member layout. Record structured receipts without inspecting them.
         if (object) return {};
         if (typeof payload === 'number' && Number.isFinite(payload) && payload >= -65536 && payload <= 65535) {
-            return feed.scalar ? { raw: payload } : {};
+            return { raw: payload };
         }
         return null;
     }
     try {
-        if (!object || Array.isArray(payload)) return null;
+        if (!object) return null;
+        if (feed.brake) return decoder ? decoder(payload) : null;
+        if (!feed.members && feed.id !== 'acc') return decode(feed.id, payload);
+        if (Array.isArray(payload)) return null;
         if (feed.id === 'acc') return accFields(payload);
-        const values = {};
+        const values = feed.id === 'front' ? decode('front', payload) : {};
         for (const name of feed.members) {
             const v = member(payload, name);
             if (unsigned(v, feed.max)) values[name] = v === 0 ? 0 : v;
@@ -87,6 +108,14 @@ function subscribeFeedGroup(signals, feeds, receive, status) {
             throw new Error('Missing proxy shutdown');
         }
         if (cancelled) return;
+        if (feeds[0].brake) {
+            const feed = feeds[0];
+            const decoder = brakeDecoder(feed, signals.loadConfig(feed.iface));
+            return signals.watch(proxy, feed.name,
+                value => { if (!cancelled) receive(feed, value, decoder); },
+                () => { if (!cancelled) receive(feed, null); }
+            ).then(() => { if (!cancelled) status(feed, true); });
+        }
         return Promise.all(feeds.map((feed) => Promise.resolve().then(() => {
             if (!cancelled) return signals.on(proxy, feed.name, (payload) => { if (!cancelled) receive(feed, payload); });
         }).then(() => { if (!cancelled) status(feed, true); }, () => { if (!cancelled) status(feed, false); })));

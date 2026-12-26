@@ -1,8 +1,8 @@
 {
   "id": "adas_debug",
   "title": "運転支援モニター",
-  "description": "先行車・車間、ACC、制限速度、操舵角とヨーの推定表示（読み取り専用）",
-  "version": "0.4.0",
+  "description": "車線・周辺車両、車速、ACC、標識とブレーキの推定表示（読み取り専用）",
+  "version": "0.5.0",
   "vendor": "custom",
   "license": "UNLICENSED",
   "loggingId": "OAJ3",
@@ -15,13 +15,22 @@
       "functionalLibraryData": "s"
     },
     "de.bmw.dass.TrafficSignRecognition": {"_instances":"1","_optional":"speed-limit sign","_broadcasts":["TrafficSignRecognition"]},
-    "de.bmw.dass.GapVehicleAhead": {"_instances":"1","_optional":"lead gap and front vehicle","GapVehicleDrivingAhead":"s","DataFrontVehicle":"s"},
+    "de.bmw.dass.GapVehicleAhead": {"_instances":"1","_optional":"lead gap and front vehicle","GapVehicleDrivingAhead":"s","DataFrontVehicle":"s","DataFrontVehicleExtended":"s"},
     "de.bmw.chassis.SteeringAngle": {"_instances":"1","_optional":"steering","ActualSteeringAngleDriver":"s"},
     "de.bmw.infotainment.vehicle.CDS2": {"_instances":"1","_optional":"yaw","statusYawVelocityVehicle":"s"},
     "de.bmw.dass.AssistedDrivingViewFunctionInput": {"_instances":"1","_optional":"ADV function callback","_broadcasts":["assistedDrivingViewFunctionInputIbVip"]},
     "de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput": {"_instances":"1","_optional":"ADV lateral callback","_broadcasts":["lateralFunctionInputAssistedDrivingView"]},
     "de.bmw.dass.driverassistanceapplications.AssistedDrivingViewLateralCollisionAvoidance": {"_instances":"1","_optional":"ADV lateral collision callback","_broadcasts":["assistedDrivingViewLcaInput"]},
-    "de.bmw.dass.pad.communication.ObjectListSuAAR": {"_instances":"1","_optional":"ADV object-list callback","_broadcasts":["suAARObjectList"]}
+    "de.bmw.dass.pad.communication.ObjectListSuAAR": {"_instances":"1","_optional":"ADV object-list callback","_broadcasts":["suAARObjectList"]},
+    "de.bmw.powertrain.Powertrain": {"_instances":"1","_optional":"スイッチ","InformationVehicleDrive":"s"},
+    "de.bmw.chassis.VehicleStabilizationManagement": {"_instances":"1","_optional":"制動段","StabilizationManagement":"s"},
+    "de.bmw.infotainment.vehicle.Vehicle2": {"_instances":"1","_optional":"車速","statusCarSpeed2":"s"},
+    "de.bmw.infotainment.displaydata.DisplayDataServer2": {"_instances":"1","_optional":"設定速","functionalLibraryData":"s"},
+    "de.bmw.environmentalmodel.LaneBoundaries": {"_instances":"1","_optional":"境界","_broadcasts":["LaneBoundaries"]},
+    "de.bmw.environmentalmodel.Lanes": {"_instances":"1","_optional":"隣車線","_broadcasts":["LanesDetection"]},
+    "de.bmw.environmentalmodel.SignRecognitionFrontCamera": {"_instances":"1","_optional":"カメラ","_broadcasts":["TrafficSignRecognitionFrontCamera"]},
+    "de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl": {"_instances":"1","_optional":"信号機","displayForesight":"s"},
+    "de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy": {"_instances":"1","_optional":"灯色","_broadcasts":["RecognitionTrafficLightCamera"]}
   },
   "screens": [
     {

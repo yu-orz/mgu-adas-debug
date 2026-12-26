@@ -1,27 +1,39 @@
 # 運転支援モニター（BMW ID7）
 
-2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用アプリです。左から、先行車と自車の位置関係、ACC表示と設定車間、制限速度標識、操舵角とヨーを表示します。アプリIDは `adas_debug` のままです。
+2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug`、バージョンは 0.5.0 です。
 
-![模擬信号による画面例。先行車あり、ACC表示オン、設定車間3段、制限速度50 km/h](docs/dashboard.png)
+![模擬信号。自車41 km/h、車間28.5 m、右逸脱、ブレーキ2段の例](docs/dashboard.png)
 
-上図はテスト用の模擬信号です。実行時は受信した信号だけを使います。**推定値には誤判定や遅れがあります。** 運転判断には実際の道路標識、周囲の状況、車両の純正表示を使ってください。
+**画像は模擬通知です。実車での受信・精度は未確認です。** 図は推定を含み、更新の遅れや誤認があります。運転判断には周囲の状況、道路標識、車両の純正表示を使ってください。空欄は安全や車両不在を保証しません。
 
-## 操作と表示
+## 操作と消去
 
-「開始」で通知の購読とローカル記録を開始します。画面は毎秒約3回更新します。「停止」、画面移動、フォーカス喪失で購読を解除し、再表示しても自動再開しません。車両信号は読み取り専用で、値の取得要求、設定変更、車両制御、メーター・HUDへの描画は行いません。
+「開始」で通知購読とローカル記録を開始します。「停止」、画面移動、フォーカス喪失で解除し、手動で再開します。車両信号の取得要求、設定変更、車両制御、診断、メーター・HUDへの描画は行いません。
 
-| 表示 | 推定規則と生値の読み方 |
+下段は信号別の状態と通知回数です。「対象外」はビルド後の宣言なし、「失敗」は購読設定やスキーマの確認失敗、「待機」は初回通知待ち、「通知のみ」は読める項目なしです。「解除未確認・再開不可」が出た場合は試験を中止してください。
+
+受信時刻を単調時計で管理し、次の期限に達した値と連動する図を次の描画時（約333 ms間隔）に消します。読み取れない通知も前の値を置き換えます。変化時しか配信されない信号は、値が一定でも消えることがあります。
+
+- 500 msでブレーキ段、1秒でスイッチ、gapX、車種、境界、隣車線、物体、LCA、カメラ灯色が失効します。ブレーキはサービス喪失通知も監視します。
+- 1.5秒でgap、車速、横方向、カメラ標識、信号機表示、10秒でその他の信号が失効します。別の有効な出典がある項目は切り替えます。
+
+## 信号と推定の根拠
+
+[宣言](apps/adas_debug/app.json)と[購読一覧](apps/adas_debug/feeds.js)に完全な名前があります。下記は公開実装で読んでいる項目と当アプリの表示規則です。公開例にも未走行の実装や記録再生用の処理があります。
+
+| 表示 | 受信項目と規則 |
 | --- | --- |
-| 先行車・車間 | `gapVehicleDrivingAhead` を gap、`frontVehicleGapX` を gapX として表示。正値なら「あり」、0なら「なし」と仮定します。65535は欠損候補として判定から除外します。使える値がない場合と0・正値が混在する場合は「不明」です。 |
-| 車の位置 | gapXを優先し、使えなければgapを使います。生値0～200を図の間隔に割り当て、200以上で上限とします。単位も両信号の倍率の関係も未確認です。メートル換算はしません。「測定状態」は `statusMeasurementVehicleDrivingAhead` の生値で、判定には使いません。 |
-| ACC | `activeCruiseControl.symbolACC` または直接の値が1・trueなら表示オン、0・false・`LDM_CAR_OFF` ならオフ、ほかは不明です。ACCの制御介入や追従中かどうかは判定できません。 |
-| 設定車間 | `activeCruiseControl.bars` を優先し、なければ `accBarsHUD` を使います。0～4を段数として点灯し、範囲外は生値だけを示します。前方の実測車間とは別です。 |
-| 制限速度 | 下段の生値はクラス／単位／有効状態の順です。`presentWithdrawalLimitSpeed=1`、クラス1～30（29を除く）のとき、`presentClassLimitSpeed × 5` を表示します。`unitOfMeasurementSpeedLimit` は0をkm/h、1をmphと推定します。条件外は標識の数値を消します。 |
-| 操舵角・ヨー | 直接届いた数値を符号付きで小数第2位まで表示し、下段に生値を併記します。バーは中央が0、負は左、正は右です。仮の表示範囲は操舵角±180、ヨー±30です。実際の旋回方向・単位・倍率は未確認です。構造体の通知は「通知のみ」とします。 |
+| ブレーキ | 隣の `mgu-brake-indicator` の indicator.js / controller.js と同じインスタンス1の通知と availability 監視。Powertrain.InformationVehicleDrive.dummy2 は車載スキーマの BLS_MINUS_BETAETIGUNG / KEINE_BLS_MINUS_BETAETIGUNG と対応する数値だけを使用。VehicleStabilizationManagement.StabilizationManagement.statusBrakingDriver は UInt8・6ビット限定。[BimmerVision][brake]に基づき16～31の下位3ビットが1/3/7なら相対1/2/3段。スイッチ不明なら非表示、オフは消灯、オンで正の段なしならランプのみ。下段はスイッチ／段の生値。油圧、踏力、実際の灯火や自動制動の判定はできません。 |
+| 先行車 | [Cluster+][gap-code]・[Zeiger][zeiger-code]に従い DataFrontVehicle.frontVehicleGapX が1～4089なら **gapX ÷ 16 m** を優先。物体ID≧250、品質2/15や無効名を除外。次に GapVehicleDrivingAhead.gapVehicleDrivingAhead が1～249かつ測定状態1～4なら **gap m**。小数1桁まで表示。両方無効で距離または測定状態が0なら「なし」、ほかは「不明」。車種は DataFrontVehicleExtended.frontVehicleExtendedObjectType の生値。ADV 距離は別の assistedDrivingViewACCTargetDistance 生値で倍率不明。 |
+| 自車速度・制限 | [Cluster Redline][redline]の Vehicle2.statusCarSpeed2.speedVehicleCentreOfGravity ÷ 64 km/h。制限は TrafficSignRecognition のクラス／単位／有効状態を併記。有効1、クラス1～30（29以外）、単位0/1でクラス×5。[Speed Shift][shift]の1.5.0走行記録と[idv7lol][idv]にkm/hの例あり。単位1のmphと全クラスの対応は未確認。 |
+| ACC | [G01報告][acc]・[Zeiger][zeiger-code]・[Cluster Layouts][adv-code]を参照。functionalLibraryData.activeCruiseControl.symbolACC または直接値1/trueで表示オン、0/false/LDM_CAR_OFFでオフ。設定速はDisplayDataServer2のldmSetSpeedValue（色OFFを除く）、従来のcruiseCtrlSpeedHUD、ADVのassistedDrivingViewDispXcc（状態0を除く）の順に1～399の生値を表示。単位未確認。XCCはassistedDrivingViewStateXcc。設定車間はbars、accBarsHUD、assistedDrivingViewDispGapChoiceの順。制御中かは不明。 |
+| 車線 | [BimmerVisionの再生処理][perception]・[F40 Widgetsの公開ミラー][f40]の LaneBoundaries.laneBoundaryFront を参照。最大4境界のpointSegment1.yのうち左右それぞれ0に近いものを採用。存在確率0.35以上、絶対値6以下、無効フラグ等を確認。負が左、正が右という仮定は[Speed Shift][shift]のG01記録に基づきます。生値はy／type。type 1・3、破線名、指定範囲のマーキング長は破線扱い。遠近・線間隔は図示用に制限。灰色点線は未受信時も残るガイドです。隣は[LanesDetection][lanes]のlaneLeft/Rightの種類／存在確率です。 |
+| 操舵支援・逸脱 | [Cluster Layouts][adv-code]のADV横方向通知のlsaStateが5、12～20、FOLLOW等なら作動推定。受信した境界を緑、通常は白、LCAのdirectionLaneDepartureWarningの方向は橙で強調（0なし、1左、2右、3両側）。色はアプリの規則です。変更はstatusLaneChangeWarningLeft/Right生値。正値やWARNING名を橙にします。操舵角とヨーは[既存の2通知][motion]の直接数値だけで単位未確認です。 |
+| 周辺物体 | [Cluster Layouts][adv-code]のsuAARObjectList内のobjectPosition.x/y、objectPrediction.laneAssignment、objectProperties.brakeLightを読みます。物体数は走査内のIDと位置がある項目数。LEFT/EGO/RIGHT（2/3/4）ごとに0≦x＜20000の最小xを車の記号で表示。車種やACC追従対象の同定はできません。x×0.01を図の縮尺にだけ仮使用。自車線はgap系優先、判定不明時のみ物体位置で補完。灯2/3/ONは赤。生値を併記し、IDは保存しません。 |
+| 信号機 | [Green Light Alert][lights]のdisplayForesight.dispForesightEventの10～18を予測なし・不確実・赤・赤黄・黄・青・青点滅・右矢印として推定。RecognitionTrafficLightCameraのtrafficLightColorとqualityRecognitionTrafficLightは最新の生値だけです。自車に適用される灯器や発進可否は判定しません。 |
+| カメラ標識 | [Cluster Redline][redline]のTrafficSignRecognitionFrontCamera.trafficSignから最大2件のtypeを表示。先頭の既知名には日本語を付けます。DS_CHILDRENは公開観測例あり。停止・譲れ・信号機あり・追越禁止等は[F40 Widgets][f40]と[Speed Shift][shift]を参考にした候補で、対象車の列挙名は未確認。数値コードは生値のみ。制限速度には流用しません。 |
 
-**信号ごとに10秒以上更新がなければ数値と連動する図を消します。** 読み取れない通知が来た場合や停止時も古い値を残しません。gapとgapXの片方だけが途絶した場合は、残る新しい値で判定します。変化時のみ通知する信号でも「途絶」になり得ます。再受信で表示が戻ります。
-
-下部の小さい文字は購読状態と受信回数です。「待機」は登録後の初回通知待ち、「対象外」はパッケージに宣言なし、「失敗」は購読設定失敗です。ADV、横方向、LCA、物体は通知の有無だけを扱い、車線・衝突・物体の判定には使いません。「解除未確認・再開不可」が出た場合は試験を中止してください。
+Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記載のapps/muse_shift_bar/main.jsは見当たらず、購読名や距離計算は他のソースと照合しました。ADV横方向だけから境界座標や純正の緑／橙を得る根拠は見つかりませんでした。道路曲率、車線横断の瞬間、ACC対象IDと物体の対応、後側方の死角、前方衝突警告・AEB作動は未判定です。車載カタログ未入手のため宣言不可と確定した信号はありません。未宣言の警告トリガー等は確実な通知名やデコード例が不足しています。
 
 ## MGU Storeでの配布
 
@@ -29,7 +41,7 @@
 
 1. この変更一式がGitHub上の対象ブランチに反映されていることを確認します。ローカルの未コミット変更はStoreから取得できません。
 2. Storeの **Sources → Add source** で `yu-orz/mgu-adas-debug` を追加し、**Branch** で対象ブランチを選択します。
-3. 一覧を更新し、ID7の「運転支援モニター」0.4.0を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
+3. 一覧を更新し、ID7の「運転支援モニター」0.5.0を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
 
 全信号はインスタンス1です。ACCの `DisplayDataServer.functionalLibraryData` 通知が必須で、他の信号は任意です。宣言は [app.json](apps/adas_debug/app.json) にあります。ビルド時に車載カタログを参照できる場合は任意信号を絞り込みます。宣言と実車での許可・配信は個別に確認してください。
 
@@ -38,18 +50,18 @@
 ### 1. 停車中（Pレンジ）
 
 1. 停車中にインストールし、タイトルとボタン、各欄の日本語、欠けやちらつき、純正表示への干渉を確認します。起動だけでは購読が始まらないことを確認します。
-2. 「開始」を押し、各欄の生値と下部の状態を記録します。未受信と先行車「なし」を区別します。通知が自然に途絶した欄で約10秒後に値と図が消えることを確認します。
-3. 「停止」と別画面への移動をそれぞれ試し、再表示時に値が残らず、カウントと記録が止まることを確認します。手動再開で二重購読がないか確認します。表示干渉、停止不能、解除エラーがあれば走行確認には進みません。
+2. 「開始」を押し、各欄の生値と下部の状態を記録します。未受信と先行車「なし」を区別します。通知が自然に途絶した欄で各期限後に値と図が消えることを確認します。
+3. 停車中にブレーキのオン／オフと段の生値、解除時のバー消去を確認します。「停止」と別画面への移動をそれぞれ試し、再表示時に値が残らず、カウントと記録が止まることを確認します。手動再開で二重購読がないか確認します。表示干渉、停止不能、解除エラーがあれば走行確認には進みません。
 
 ### 2. 走行中（同乗者が確認）
 
 1. 出発前に停車したまま「開始」を押します。運転者は画面の操作や記録をせず、同乗者が通常走行で自然に得られる変化を確認します。アプリに車速・シフトによる起動制限はありません。
-2. 同乗者は先行車の出入りと図の動き、純正ACC表示・設定段数、道路標識と標識値、カーブでの操舵角とヨーの符号を照合します。試験のために車間を詰めたり、警告を誘発したりしません。
+2. 同乗者は先行車の出入りと図の動き、純正ACC表示・設定段数、道路標識と標識値、車速と設定速の単位、gapX÷16とgapの整合、車線の左右と線種、隣車両の割当、支援と警告の生値、標識・信号機の誤認、操舵角とヨーの符号を照合します。試験のために車間を詰めたり、警告を誘発したりしません。
 3. 安全な場所に停車して「停止」し、ログと観察結果を照合します。次の「開始」で前回ログが置き換わります。
 
 ## 記録と未確認事項
 
-- `data/adas-capture.json` に信号ごとに250 ms以上の間隔で最大32件、合計64 KiB以内を記録します。約2秒ごとと停止時に保存します。通知回数と保存件数は異なります。許可した生値、受信時刻と信号名だけを記録し、車両・物体IDや通知全体は保存しません。保存失敗時は購読を停止します。
+- `data/adas-capture.json` に信号ごとに250 ms以上の間隔で最大16件、合計64 KiB以内を記録します。上限に収まる最新の連続した記録を残します。約2秒ごとと停止時に保存します。通知回数と保存件数は異なります。許可した生値と抽出結果、受信時刻と信号名だけを記録し、車両・物体IDや通知全体は保存しません。保存失敗時は購読を停止します。
 - 対象車の配信有無、値の型、無効コード、単位と倍率、標識クラス、ACCの意味は未確認です。初回通知、スリープ復帰、送信元の再起動、ネイティブ処理の応答停止も要確認です。自動再購読はありません。
 - キャンバス用の日本語字形は同梱しています。実機フォントによってタイトルやボタンの日本語が表示されない可能性があります。実機のPNGリソース書き込み権限、描画負荷、純正警告との表示優先順位も未確認です。
 
@@ -65,7 +77,7 @@ node test/native-wire.js dist/adas_debug
 node test/preview.js
 ```
 
-Store向け出力は `dist/adas_debug@0.4.0.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。画面例は `dist/adas_debug/preview/received.png` です。
+Store向け出力は `dist/adas_debug@0.5.0.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。画面例は `dist/adas_debug/preview/received.png` です。
 
 文字を追加するときはPillowとNoto Sans CJK JP Boldを用意し、`python3 tools/assets.py` で字形とアイコンを再生成します。通常のビルドには不要です。
 
@@ -81,3 +93,11 @@ Store向け出力は `dist/adas_debug@0.4.0.tgz` です。SDK非同梱のため�
 [gap-code]: https://github.com/chyiz/idrive7-cluster-plus/blob/9738cefa18ad0e04a308b2c6628743607f562994/apps/cluster_metrics/signals.js
 [adv-code]: https://github.com/eroobeeroo/idrive7-cluster-info/blob/9c4553532b1f5a1cf1e19d42ad2a614ff0c7f691/apps/cluster_layouts/dap.js
 [motion]: https://github.com/eroobeeroo/idrive7-cluster-info/blob/9c4553532b1f5a1cf1e19d42ad2a614ff0c7f691/apps/cluster_layouts/data.js
+[brake]: https://github.com/Hexphase/BimmerVision/blob/main/recorder/files/oem-signals.js
+[perception]: https://github.com/Hexphase/BimmerVision/blob/main/recorder/files/mobile-web/perception-data.js
+[shift]: https://github.com/AnudeepPamidi1/speed-shift
+[redline]: https://github.com/jaimeen77-cmyk/apps/blob/b0358cf8c5773da13577f9c3f257a96adf526698/apps/cluster_redline/traffic-signs.js
+[idv]: https://github.com/ALMSTRA/idv7lol/blob/0787517dc137abf5d9a971256d3a45fec08a02de/apps/idv7lol/car_extra.js
+[f40]: https://github.com/zhanyce/mgu-apps-zh/blob/0a02950644fb74d60bb0c3f7ac02d66721ebb59e/sources/projects/alexbxl666--f40-cluster-widgets/apps/f40_widgets/core.js
+[lanes]: https://github.com/Paget96/Paget96-Garage/blob/main/apps/p96_hud/lanemodel.js
+[lights]: https://github.com/alexp50/bmw-apps/blob/main/apps/green_light_alert/controller.js

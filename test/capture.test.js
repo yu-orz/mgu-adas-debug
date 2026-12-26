@@ -8,6 +8,8 @@ const { FEEDS, INSTANCE, packagedFeeds, sample, subscribeFeedGroup } = require('
 const { createLog, appDataPermissions, NAME, TMP, MAX_BYTES } = require('../apps/adas_debug/local-log');
 const spec = require('../apps/adas_debug/app.json');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+const { loadConfig, samples } = require('./fixtures');
+const interfaces = new Set(FEEDS.map(f => f.iface)).size;
 const byId = (id) => FEEDS.find((f) => f.id === id);
 const good = {
     acc: { activeCruiseControl: 0 },
@@ -21,6 +23,8 @@ const good = {
     lca: {},
     objects: [],
 };
+
+Object.assign(good, samples);
 
 function testBoundary() {
     assert.deepStrictEqual(spec.mguHmi, ['ID7']);
@@ -85,7 +89,8 @@ function rig(save) {
             callbacks.set(f.id, fn);
             return native.has(f.id) ? native.get(f.id)() : Promise.resolve();
         },
-        watch() { throw new Error('not a notifier-only method'); },
+        loadConfig,
+        watch(proxy, name, fn) { return this.on(proxy, name, fn); },
         call() { throw new Error('no methods'); },
         set() { throw new Error('no setters'); },
     };
@@ -108,7 +113,7 @@ async function testMixedAndBounded(dir) {
     assert(a.capture.start());
     assert.strictEqual(a.capture.start(), false);
     await flush();
-    assert.strictEqual(a.opens.length, 9);
+    assert.strictEqual(a.opens.length, interfaces);
     assert.strictEqual(a.opens.filter((iface) => iface === byId('gap').iface).length, 1);
     assert.strictEqual(a.row('yaw').health, 'failed');
     assert.strictEqual(a.row('front').health, 'failed');
@@ -145,7 +150,7 @@ async function testMixedAndBounded(dir) {
     a.emit('acc', { activeCruiseControl: 99 });
     await flush();
     assert.strictEqual(a.capture.summary().phase, 'stopped');
-    assert.strictEqual(a.closes.length, 8);
+    assert.strictEqual(a.closes.length, interfaces - 1);
     const raw = fs.readFileSync(file, 'utf8');
     const data = JSON.parse(raw);
     assert(Buffer.byteLength(raw, 'utf8') <= MAX_BYTES && !raw.includes('TEST_'));
@@ -154,7 +159,7 @@ async function testMixedAndBounded(dir) {
     for (const r of data.records) {
         assert.deepStrictEqual(Object.keys(r), ['feed', 'receivedAtMs', 'values']);
         assert(Number.isSafeInteger(r.receivedAtMs) && r.receivedAtMs > 0);
-        if (byId(r.feed).candidate) assert.deepStrictEqual(r.values, {});
+        assert(!JSON.stringify(r.values).includes('objectID'));
     }
     assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
     assert.strictEqual(fs.existsSync(path.join(dir, TMP)), false);
@@ -175,6 +180,11 @@ async function testMixedAndBounded(dir) {
     fs.utimesSync(tmp, old, old);
     save([]);
     assert.strictEqual(fs.existsSync(tmp), false);
+    save(Array.from({ length: 200 }, (_, i) => ({ feed: 'objects', receivedAtMs: i, values: { test: 'x'.repeat(500) } })));
+    const bounded = JSON.parse(fs.readFileSync(file, 'utf8')).records;
+    assert(fs.statSync(file).size <= MAX_BYTES && bounded.length < 200);
+    assert.strictEqual(bounded[bounded.length - 1].receivedAtMs, 199);
+    save([]);
     fs.symlinkSync(file, tmp);
     assert.throws(() => save([]));
     assert(fs.lstatSync(tmp).isSymbolicLink());
@@ -201,7 +211,7 @@ async function testLifecycle() {
     subscribe();
     await flush();
     assert(!late.registrations.includes('sign'));
-    assert.strictEqual(late.closes.length, 9);
+    assert.strictEqual(late.closes.length, interfaces);
     assert.strictEqual(late.capture.summary().phase, 'stopped');
     assert(late.capture.start());
     const old = late.callbacks.get('acc');
@@ -216,7 +226,7 @@ async function testLifecycle() {
     await flush();
     assert.strictEqual(malformed.capture.summary().error, 'close');
     assert.strictEqual(malformed.capture.start(), false);
-    assert.strictEqual(malformed.closes.length, 8);
+    assert.strictEqual(malformed.closes.length, interfaces - 1);
 
     const pending = rig();
     pending.setup.set(byId('acc').iface, () => new Promise((resolve) => { release = resolve; }));
@@ -236,7 +246,7 @@ async function testLifecycle() {
     broken.capture.stop();
     await flush();
     assert.strictEqual(broken.capture.summary().error, 'close');
-    assert.strictEqual(broken.closes.length, 9);
+    assert.strictEqual(broken.closes.length, interfaces);
     assert.strictEqual(broken.capture.start(), false);
 }
 
@@ -273,10 +283,10 @@ async function testDashboard() {
     a.emit('gap', { gapVehicleDrivingAhead: 0 });
     assert.strictEqual(view().lead, 'なし');
     a.emit('front', good.front);
-    assert.strictEqual(view().lead, '不明');
-    assert.strictEqual(view().distance, null);
+    assert.strictEqual(view().lead, 'あり');
+    assert.strictEqual(view().distance, 10);
     a.emit('gap', good.gap);
-    assert.strictEqual(view().distance, 160);
+    assert.strictEqual(view().distance, 10);
     a.emit('front', {});
     assert.strictEqual(view().distance, 10);
     a.emit('front', good.front);
@@ -298,6 +308,79 @@ async function testDashboard() {
     assert.strictEqual(view().lead, 'あり');
     a.capture.stop();
     assert.strictEqual(view().distance, null);
+    await flush();
+}
+
+async function testAssistance() {
+    const { interpret } = require('../apps/adas_debug/dashboard');
+    const { brakeDecoder } = require('../apps/adas_debug/decode');
+    assert.throws(() => brakeDecoder(byId('stage'), { fields: {} }));
+    const a = rig();
+    const view = () => interpret(a.capture.summary());
+    a.capture.start();
+    await flush();
+    for (const key of Object.keys(samples)) a.emit(key, samples[key]);
+    const d = view();
+    assert.strictEqual(d.level, 2);
+    assert.strictEqual(d.velocity, 2624);
+    assert.strictEqual(d.set, 50);
+    assert.strictEqual(d.direction, 2);
+    assert.strictEqual(d.lanes.Left.p, 0.95);
+    assert.strictEqual(d.lines.left.y, -1.95);
+    assert.strictEqual(d.objects.right.x, 840);
+    assert.strictEqual(d.objects.count, 3);
+    assert.strictEqual(d.light, 12);
+    assert.deepStrictEqual(d.signs, ['DS_CHILDREN']);
+    assert.strictEqual(d.lamp.quality, 90);
+    assert.strictEqual(d.kind, 1);
+    assert(d.assist);
+    a.emit('dds2', {});
+    assert.strictEqual(view().set, 49);
+    a.emit('acc', { cruiseCtrlSpeedHUD: 60 });
+    assert.strictEqual(view().set, 60);
+    a.emit('gap', good.gap);
+    for (const invalid of [{ frontVehicleGapX: 4090 }, { frontVehicleGapX: 100, frontVehicleObjectID: 250 },
+        { frontVehicleGapX: 100, qualifierEventDataFunctionFrontVehicle: 2 }]) {
+        a.emit('front', invalid);
+        assert.strictEqual(view().distance, 10);
+    }
+    a.emit('gap', { gapVehicleDrivingAhead: 23, statusMeasurementVehicleDrivingAhead: 5 });
+    assert.strictEqual(view().distance, null);
+    a.emit('front', { frontVehicleGapX: 408 });
+    assert.strictEqual(view().distance, 25.5);
+    a.emit('light', { dispForesightEvent: 'AMPEL_GRUEN' });
+    assert.strictEqual(view().light, 15);
+    a.emit('brake', { dummy2: 2 });
+    assert.strictEqual(view().level, 0);
+    a.emit('brake', { dummy2: 'BLS_MINUS_BETAETIGUNG' });
+    assert.strictEqual(view().level, -1);
+    for (const [raw, expected] of [[16, -1], [18, -1], [32, -1], [17, 1], [27, 2], [31, 3]]) {
+        a.emit('stage', { statusBrakingDriver: raw });
+        assert.strictEqual(view().level, expected);
+    }
+    a.advance(500);
+    assert.strictEqual(view().level, -1);
+    a.advance(500);
+    assert.strictEqual(view().level, null);
+    assert.deepStrictEqual(view().objects, {});
+    assert.deepStrictEqual(view().lines, {});
+    assert.strictEqual(view().direction, undefined);
+    assert.strictEqual(view().distance, null);
+    a.advance(500);
+    assert(!view().assist);
+    assert.strictEqual(view().signs, undefined);
+    assert.strictEqual(view().velocity, undefined);
+    a.emit('lines', { nested: samples.lines });
+    assert.strictEqual(view().lines.right.y, 1.55);
+    a.emit('lines', Object.assign({}, samples.lines, { eventDataQualifier: 255 }));
+    assert.deepStrictEqual(view().lines, {});
+    let invoked = false;
+    const invalid = { get objectPosition() { invoked = true; return {}; } };
+    invalid.self = invalid;
+    a.emit('objects', invalid);
+    assert.deepStrictEqual(view().objects, {});
+    assert(!invoked);
+    a.capture.stop();
     await flush();
 }
 
@@ -323,10 +406,11 @@ async function testBatch() {
     try {
         testBoundary();
         await testDashboard();
+        await testAssistance();
         await testMixedAndBounded(dir);
         await testLifecycle();
         await testBatch();
-        console.log('PASS: 10 notifier declarations, mixed outcomes, stale, bounded intake, redaction and teardown');
+        console.log('PASS: 20 notifier declarations, mixed outcomes, stale, bounded intake, redaction and teardown');
     } finally {
         for (const file of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, file));
         fs.rmdirSync(dir);

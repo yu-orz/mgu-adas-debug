@@ -1,7 +1,7 @@
 'use strict';
 
 const { FEEDS, sample } = require('./feeds');
-const PER_FEED = 32;
+const PER_FEED = 16;
 const RECORD_MS = 250;
 const FLUSH_MS = 2000;
 const STALE_MS = 10000;
@@ -75,11 +75,12 @@ function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEE
         return false;
     }
 
-    function receive(run, feed, payload) {
+    function receive(run, feed, payload, decoder) {
         if (!active(run)) return;
         const cell = state.get(feed.id);
         if (!cell || cell.health === 'failed') return;
-        const values = sample(feed, payload);
+        const values = sample(feed, payload, decoder);
+        if (feed.id === 'brake' && !(values && values.on)) state.get('stage').latest = null;
         if (!active(run)) return;
         if (cell.seen < Number.MAX_SAFE_INTEGER) cell.seen++;
         if (!values) {
@@ -113,7 +114,7 @@ function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEE
         state.forEach((cell) => { if (cell.health !== 'omitted') cell.health = 'setup'; });
         for (const feeds of groups.values()) {
             try {
-                run.handles.push(subscribe(feeds, (feed, payload) => receive(run, feed, payload), (feed, ok, cleanupUnknown) => {
+                run.handles.push(subscribe(feeds, (feed, payload, decoder) => receive(run, feed, payload, decoder), (feed, ok, cleanupUnknown) => {
                     if (!active(run)) return;
                     if (cleanupUnknown) {
                         feeds.forEach((failed) => { state.get(failed.id).health = 'failed'; });
@@ -133,7 +134,7 @@ function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEE
             return { phase, error, feeds: FEEDS.map((feed) => {
                 const cell = state.get(feed.id);
                 return { health: cell.health, seen: cell.seen, usable: cell.usable, latest: cell.latest && Object.assign({}, cell.latest),
-                    stale: cell.latest !== null && at - cell.last >= STALE_MS, retained: cell.records.length };
+                    stale: cell.latest !== null && at - cell.last >= (feed.ttl || STALE_MS), retained: cell.records.length };
             }) };
         },
     };
