@@ -4,7 +4,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { createCapture, PER_FEED, STALE_MS, RECORD_MS } = require('../apps/adas_debug/capture');
-const { FEEDS, INSTANCE, packagedFeeds, sample, subscribeFeedGroup, format } = require('../apps/adas_debug/feeds');
+const { FEEDS, INSTANCE, packagedFeeds, sample, subscribeFeedGroup } = require('../apps/adas_debug/feeds');
 const { createLog, appDataPermissions, NAME, TMP, MAX_BYTES } = require('../apps/adas_debug/local-log');
 const spec = require('../apps/adas_debug/app.json');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -44,7 +44,7 @@ function testBoundary() {
     assert(!appDataPermissions(info, 12222, 12222));
     assert(!appDataPermissions(Object.assign({}, info, { mode: 0o772 }), 12221, 12221));
 
-    const acc = byId('acc'), sign = byId('sign');
+    const acc = byId('acc');
     const big = 'x'.repeat(1024 * 1024);
     for (const value of [0, 1, 255, false, true]) assert.deepStrictEqual(sample(acc, { activeCruiseControl: value }), { activeCruiseControl: value });
     for (const value of [NaN, Infinity, -1, 256, 0.5, '0', big, {}, [], null, undefined]) {
@@ -58,13 +58,6 @@ function testBoundary() {
     let invoked = false;
     assert.strictEqual(sample(acc, { get activeCruiseControl() { invoked = true; return 0; } }), null);
     assert.strictEqual(invoked, false);
-    assert.strictEqual(format(sign, sample(sign, good.sign)), '50 km/h sign');
-    for (const overrides of [
-        { presentClassLimitSpeed: 29 }, { presentClassLimitSpeed: 0 }, { presentWithdrawalLimitSpeed: 2 },
-        { unitOfMeasurementSpeedLimit: 3 }, { presentWithdrawalLimitSpeed: undefined },
-    ]) {
-        assert(format(sign, sample(sign, Object.assign({}, good.sign, overrides))).startsWith('Raw class'));
-    }
     assert.deepStrictEqual(sample(byId('front'), good.front), { frontVehicleGapX: 160 });
     assert.deepStrictEqual(sample(byId('steering'), good.steering), { raw: -30 });
     assert.deepStrictEqual(sample(byId('yaw'), good.yaw), {});
@@ -127,8 +120,11 @@ async function testMixedAndBounded(dir) {
     a.emit('acc', good.acc);
     assert.deepStrictEqual(a.row('acc').latest, { activeCruiseControl: 0 });
     a.advance(STALE_MS);
-    a.emit('acc', 'bad');
     assert.strictEqual(a.row('acc').stale, true);
+    a.emit('acc', 'bad');
+    assert.strictEqual(a.row('acc').latest, null);
+    a.emit('front', good.front);
+    assert.strictEqual(a.row('front').seen, 0);
     a.emit('acc', good.acc);
     assert.strictEqual(a.row('acc').stale, false);
     const activeFeeds = FEEDS.filter((f) => f.id !== 'yaw' && f.id !== 'front');
@@ -214,6 +210,24 @@ async function testLifecycle() {
     late.capture.stop();
     await flush();
 
+    const malformed = rig();
+    malformed.setup.set(byId('acc').iface, () => ({}));
+    malformed.capture.start();
+    await flush();
+    assert.strictEqual(malformed.capture.summary().error, 'close');
+    assert.strictEqual(malformed.capture.start(), false);
+    assert.strictEqual(malformed.closes.length, 8);
+
+    const pending = rig();
+    pending.setup.set(byId('acc').iface, () => new Promise((resolve) => { release = resolve; }));
+    pending.capture.start();
+    await flush();
+    pending.capture.stop();
+    release(null);
+    await flush();
+    assert.strictEqual(pending.capture.summary().error, 'close');
+    assert.strictEqual(pending.capture.start(), false);
+
     const broken = rig((rows) => { if (rows.length) throw new Error('disk full'); });
     broken.closeFailure.add(byId('steering').iface);
     broken.capture.start();
@@ -224,6 +238,67 @@ async function testLifecycle() {
     assert.strictEqual(broken.capture.summary().error, 'close');
     assert.strictEqual(broken.closes.length, 9);
     assert.strictEqual(broken.capture.start(), false);
+}
+
+async function testDashboard() {
+    const { interpret } = require('../apps/adas_debug/dashboard');
+    const a = rig();
+    const view = () => interpret(a.capture.summary());
+    assert.strictEqual(view().lead, '不明');
+    a.capture.start();
+    await flush();
+    a.emit('acc', { activeCruiseControl: true, accBarsHUD: 3 });
+    assert.strictEqual(view().bars, 3);
+    assert.strictEqual(view().state, 'オン');
+    a.emit('acc', { activeCruiseControl: { symbolACC: 'LDM_CAR_OFF', bars: 0 } });
+    assert.strictEqual(view().state, 'オフ');
+    assert.strictEqual(view().bars, 0);
+    a.emit('acc', { activeCruiseControl: 255 });
+    assert.strictEqual(view().state, '不明');
+    assert.strictEqual(view().bars, undefined);
+    for (const unit of [0, 1]) {
+        a.emit('sign', Object.assign({}, good.sign, { unitOfMeasurementSpeedLimit: unit }));
+        assert.strictEqual(view().speed, 50);
+        assert.strictEqual(view().unit, unit);
+    }
+    for (const overrides of [
+        { presentClassLimitSpeed: 29 }, { presentClassLimitSpeed: 0 }, { presentWithdrawalLimitSpeed: 2 },
+        { unitOfMeasurementSpeedLimit: 3 }, { presentWithdrawalLimitSpeed: undefined },
+    ]) {
+        a.emit('sign', Object.assign({}, good.sign, overrides));
+        assert.strictEqual(view().speed, null);
+    }
+    a.emit('front', { frontVehicleGapX: 65535 });
+    assert.strictEqual(view().lead, '不明');
+    a.emit('gap', { gapVehicleDrivingAhead: 0 });
+    assert.strictEqual(view().lead, 'なし');
+    a.emit('front', good.front);
+    assert.strictEqual(view().lead, '不明');
+    assert.strictEqual(view().distance, null);
+    a.emit('gap', good.gap);
+    assert.strictEqual(view().distance, 160);
+    a.emit('front', {});
+    assert.strictEqual(view().distance, 10);
+    a.emit('front', good.front);
+    a.emit('steering', -35.7);
+    a.emit('yaw', 1.3);
+    a.emit('sign', good.sign);
+    a.advance(STALE_MS - 1);
+    assert.strictEqual(view().steering, -35.7);
+    assert.strictEqual(view().yaw, 1.3);
+    a.emit('gap', good.gap);
+    a.advance(1);
+    assert.strictEqual(view().distance, 10);
+    for (const key of ['x', 'steering', 'yaw', 'code', 'cls']) assert.strictEqual(view()[key], undefined);
+    assert.strictEqual(view().speed, null);
+    a.advance(STALE_MS);
+    assert.strictEqual(view().lead, '不明');
+    assert.strictEqual(view().distance, null);
+    a.emit('front', good.front);
+    assert.strictEqual(view().lead, 'あり');
+    a.capture.stop();
+    assert.strictEqual(view().distance, null);
+    await flush();
 }
 
 async function testBatch() {
@@ -244,9 +319,10 @@ async function testBatch() {
 }
 
 (async () => {
-    const dir = fs.mkdtempSync('/tmp/opencode/adas-log-test.');
+    const dir = fs.mkdtempSync(path.join(fs.realpathSync(require('os').tmpdir()), 'adas-log-test.'));
     try {
         testBoundary();
+        await testDashboard();
         await testMixedAndBounded(dir);
         await testLifecycle();
         await testBatch();

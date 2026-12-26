@@ -77,11 +77,15 @@ function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEE
 
     function receive(run, feed, payload) {
         if (!active(run)) return;
+        const cell = state.get(feed.id);
+        if (!cell || cell.health === 'failed') return;
         const values = sample(feed, payload);
         if (!active(run)) return;
-        const cell = state.get(feed.id);
         if (cell.seen < Number.MAX_SAFE_INTEGER) cell.seen++;
-        if (!values) return;
+        if (!values) {
+            cell.latest = null;
+            return;
+        }
         if (cell.usable < Number.MAX_SAFE_INTEGER) cell.usable++;
         const at = now();
         cell.latest = values;

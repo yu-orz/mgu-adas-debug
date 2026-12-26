@@ -1,86 +1,83 @@
-# MGU ADAS Debug — ID7
+# 運転支援モニター（BMW ID7）
 
-One read-only center-screen viewer for a 2022 BMW X3 G01 LCI with Driving Assistant Professional. The app has real subscription paths and no demo fallback. No target SDK, catalog or car was used to verify this build.
+2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用アプリです。左から、先行車と自車の位置関係、ACC表示と設定車間、制限速度標識、操舵角とヨーを表示します。アプリIDは `adas_debug` のままです。
 
-## Feed declarations and evidence
+![模擬信号による画面例。先行車あり、ACC表示オン、設定車間3段、制限速度50 km/h](docs/dashboard.png)
 
-Each declaration uses instance `1`. `s` means field notification only; `event` means a broadcast. Neither invokes a getter, setter, service method or poll in this app.
+上図はテスト用の模擬信号です。実行時は受信した信号だけを使います。**推定値には誤判定や遅れがあります。** 運転判断には実際の道路標識、周囲の状況、車両の純正表示を使ってください。
 
-| Feed | Exact interface → member | Access | Evidence and displayed values |
-| --- | --- | --- | --- |
-| ACC display | `de.bmw.infotainment.displaydataserver.DisplayDataServer` → `functionalLibraryData` | `s` | **Same model/year:** [G01 LCI owner report][acc] used `activeCruiseControl` to tell that ACC was shown. Instance/access corroborated by the pinned toolkit `kit/runtime/car.js` and [idv7lol manifest][idv7lol]. [Zeiger][zeiger-code] documents `activeCruiseControl.symbolACC`, `.bars`, and `accBarsHUD`. The exact paths accept raw byte-sized codes, a boolean symbol, or the explicitly named `LDM_CAR_OFF`; compatibility with a direct scalar boolean/byte is retained but unverified on the target. No enum mapping or ACC engagement is inferred. |
-| Speed-limit sign | `de.bmw.dass.TrafficSignRecognition` → `TrafficSignRecognition` | event | **Other G01 and other cars:** [Speed Shift][speed] reports recognition on a 2024 G01; [sign observer][sign] and [issue #14][sign-issue] identify the exact broadcast and coding from other owners, with instance `1` also reported by [Zeiger's G20 example][zeiger-sign]. Only `presentClassLimitSpeed`, `unitOfMeasurementSpeedLimit` and `presentWithdrawalLimitSpeed`; recognized class × 5 is displayed with explicit unit and present status, otherwise raw codes. |
-| Lead gap | `de.bmw.dass.GapVehicleAhead` → `GapVehicleDrivingAhead` | `s` | **Sender on the target unverified:** [Zeiger manifest][zeiger-manifest], [field names][zeiger-code] and [Cluster Plus instance `1` and callbacks][gap-code]. Only raw `gapVehicleDrivingAhead` and `statusMeasurementVehicleDrivingAhead`. |
-| Front vehicle | `de.bmw.dass.GapVehicleAhead` → `DataFrontVehicle` | `s` | **Sender on the target unverified:** same sources as lead gap. Only raw `frontVehicleGapX`; no object identifiers, inferred distance, closing speed or warnings. |
-| Steering | `de.bmw.chassis.SteeringAngle` → `ActualSteeringAngleDriver` | `s` | **Sender on the target unverified:** [Cluster Layouts manifest][adv-manifest] and [callbacks][motion]. A direct numeric scalar is shown raw; structured callbacks count as receipts only. |
-| Yaw | `de.bmw.infotainment.vehicle.CDS2` → `statusYawVelocityVehicle` | `s` | **Sender on the target unverified:** [Cluster Layouts manifest][adv-manifest] and [callbacks][motion]. Same raw/receipt policy as steering; no scale or units asserted. |
-| ADV function | `de.bmw.dass.AssistedDrivingViewFunctionInput` → `assistedDrivingViewFunctionInputIbVip` | event | **Sender unverified:** [Cluster Layouts manifest][adv-manifest] and [instance/callbacks][adv-code], explicitly not observed by that G05 author. Receipt only. |
-| ADV lateral | `de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput` → `lateralFunctionInputAssistedDrivingView` | event | **Sender unverified:** same Cluster Layouts precedent. Receipt only; not verified lane-line geometry. |
-| ADV lateral collision | `de.bmw.dass.driverassistanceapplications.AssistedDrivingViewLateralCollisionAvoidance` → `assistedDrivingViewLcaInput` | event | **Sender unverified:** same Cluster Layouts precedent. Receipt only; no alert fields read. |
-| ADV object list | `de.bmw.dass.pad.communication.ObjectListSuAAR` → `suAARObjectList` | event | **Sender unverified:** same Cluster Layouts precedent. Receipt only; no object fields read. |
+## 操作と表示
 
-[Speed Shift 1.5.0][speed] reports lane markings and a vehicle ahead on its **2024 G01**, but its public docs and Store manifest do not disclose the exact lane-line interface/member. The ADV lateral candidate is not proof that it supplies that data. Live traffic-light color was not observed in that report; its old `TrafficSignDisplayControl` path was also silent. Neither is declared here. The reported 29-subscription/14-received road log has not been independently sourced; it was not used to choose identifiers. No standstill result can confirm lane marks, calibrated gap or in-motion behavior.
+「開始」で通知の購読とローカル記録を開始します。画面は毎秒約3回更新します。「停止」、画面移動、フォーカス喪失で購読を解除し、再表示しても自動再開しません。車両信号は読み取り専用で、値の取得要求、設定変更、車両制御、メーター・HUDへの描画は行いません。
+
+| 表示 | 推定規則と生値の読み方 |
+| --- | --- |
+| 先行車・車間 | `gapVehicleDrivingAhead` を gap、`frontVehicleGapX` を gapX として表示。正値なら「あり」、0なら「なし」と仮定します。65535は欠損候補として判定から除外します。使える値がない場合と0・正値が混在する場合は「不明」です。 |
+| 車の位置 | gapXを優先し、使えなければgapを使います。生値0～200を図の間隔に割り当て、200以上で上限とします。単位も両信号の倍率の関係も未確認です。メートル換算はしません。「測定状態」は `statusMeasurementVehicleDrivingAhead` の生値で、判定には使いません。 |
+| ACC | `activeCruiseControl.symbolACC` または直接の値が1・trueなら表示オン、0・false・`LDM_CAR_OFF` ならオフ、ほかは不明です。ACCの制御介入や追従中かどうかは判定できません。 |
+| 設定車間 | `activeCruiseControl.bars` を優先し、なければ `accBarsHUD` を使います。0～4を段数として点灯し、範囲外は生値だけを示します。前方の実測車間とは別です。 |
+| 制限速度 | 下段の生値はクラス／単位／有効状態の順です。`presentWithdrawalLimitSpeed=1`、クラス1～30（29を除く）のとき、`presentClassLimitSpeed × 5` を表示します。`unitOfMeasurementSpeedLimit` は0をkm/h、1をmphと推定します。条件外は標識の数値を消します。 |
+| 操舵角・ヨー | 直接届いた数値を符号付きで小数第2位まで表示し、下段に生値を併記します。バーは中央が0、負は左、正は右です。仮の表示範囲は操舵角±180、ヨー±30です。実際の旋回方向・単位・倍率は未確認です。構造体の通知は「通知のみ」とします。 |
+
+**信号ごとに10秒以上更新がなければ数値と連動する図を消します。** 読み取れない通知が来た場合や停止時も古い値を残しません。gapとgapXの片方だけが途絶した場合は、残る新しい値で判定します。変化時のみ通知する信号でも「途絶」になり得ます。再受信で表示が戻ります。
+
+下部の小さい文字は購読状態と受信回数です。「待機」は登録後の初回通知待ち、「対象外」はパッケージに宣言なし、「失敗」は購読設定失敗です。ADV、横方向、LCA、物体は通知の有無だけを扱い、車線・衝突・物体の判定には使いません。「解除未確認・再開不可」が出た場合は試験を中止してください。
+
+## MGU Storeでの配布
+
+**ブランチからビルドできる構成です。実車のStoreでのインストールと起動は未確認です。** [Storeのブランチ配布仕様](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md#3-repo-tree)に合わせ、ブレーキインジケータと同じ方式で `mgu-repo.json`、アイコン、ビルダーとランタイムを同梱しました。外部のDPFツールキットとcluster-renderは不要です。
+
+1. この変更一式がGitHub上の対象ブランチに反映されていることを確認します。ローカルの未コミット変更はStoreから取得できません。
+2. Storeの **Sources → Add source** で `yu-orz/mgu-adas-debug` を追加し、**Branch** で対象ブランチを選択します。
+3. 一覧を更新し、ID7の「運転支援モニター」0.4.0を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
+
+全信号はインスタンス1です。ACCの `DisplayDataServer.functionalLibraryData` 通知が必須で、他の信号は任意です。宣言は [app.json](apps/adas_debug/app.json) にあります。ビルド時に車載カタログを参照できる場合は任意信号を絞り込みます。宣言と実車での許可・配信は個別に確認してください。
+
+## 実車確認
+
+### 1. 停車中（Pレンジ）
+
+1. 停車中にインストールし、タイトルとボタン、各欄の日本語、欠けやちらつき、純正表示への干渉を確認します。起動だけでは購読が始まらないことを確認します。
+2. 「開始」を押し、各欄の生値と下部の状態を記録します。未受信と先行車「なし」を区別します。通知が自然に途絶した欄で約10秒後に値と図が消えることを確認します。
+3. 「停止」と別画面への移動をそれぞれ試し、再表示時に値が残らず、カウントと記録が止まることを確認します。手動再開で二重購読がないか確認します。表示干渉、停止不能、解除エラーがあれば走行確認には進みません。
+
+### 2. 走行中（同乗者が確認）
+
+1. 出発前に停車したまま「開始」を押します。運転者は画面の操作や記録をせず、同乗者が通常走行で自然に得られる変化を確認します。アプリに車速・シフトによる起動制限はありません。
+2. 同乗者は先行車の出入りと図の動き、純正ACC表示・設定段数、道路標識と標識値、カーブでの操舵角とヨーの符号を照合します。試験のために車間を詰めたり、警告を誘発したりしません。
+3. 安全な場所に停車して「停止」し、ログと観察結果を照合します。次の「開始」で前回ログが置き換わります。
+
+## 記録と未確認事項
+
+- `data/adas-capture.json` に信号ごとに250 ms以上の間隔で最大32件、合計64 KiB以内を記録します。約2秒ごとと停止時に保存します。通知回数と保存件数は異なります。許可した生値、受信時刻と信号名だけを記録し、車両・物体IDや通知全体は保存しません。保存失敗時は購読を停止します。
+- 対象車の配信有無、値の型、無効コード、単位と倍率、標識クラス、ACCの意味は未確認です。初回通知、スリープ復帰、送信元の再起動、ネイティブ処理の応答停止も要確認です。自動再購読はありません。
+- キャンバス用の日本語字形は同梱しています。実機フォントによってタイトルやボタンの日本語が表示されない可能性があります。実機のPNGリソース書き込み権限、描画負荷、純正警告との表示優先順位も未確認です。
+
+## オフライン検証
+
+Python 3.12とNode.jsを使い、リポジトリ直下で実行します。SDKや実車は不要です。
+
+```sh
+node test/capture.test.js
+python3 test/store.py
+python3 vendor/mgu-kit/tools/build.py --omit-sdk adas_debug
+node test/native-wire.js dist/adas_debug
+node test/preview.js
+```
+
+Store向け出力は `dist/adas_debug@0.4.0.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。画面例は `dist/adas_debug/preview/received.png` です。
+
+文字を追加するときはPillowとNoto Sans CJK JP Boldを用意し、`python3 tools/assets.py` で字形とアイコンを再生成します。通常のビルドには不要です。
+
+## 参考資料
+
+信号選定の参考にした公開例は [G01のACC報告][acc]、[Zeigerのフィールド][zeiger-code]、[車間信号][gap-code]、[標識の換算例][sign]、[操舵・ヨー][motion]、[ADV][adv-code] です。対象車での動作を保証するものではありません。
+
+同梱した [mgu-kit](https://github.com/chyiz/mgu-kit) はブレーキインジケータ経由のMIT版を基に、ID7キャンバス、通知購読、初期化失敗時の解除、必須信号の確認を変更しました。[ライセンス](apps/adas_debug/LICENSE)と[字形の通知](apps/adas_debug/NOTICE)をパッケージに含めます。
 
 [acc]: https://github.com/robertnisipeanu/idrive-apps/issues/142
-[idv7lol]: https://github.com/ALMSTRA/idv7lol/blob/6b774c8cd39230e25e807c95b160b3101326b019/apps/idv7lol/app.json
 [sign]: https://github.com/jsbaughman/apps/blob/2f0fd43556c35e1785f57a532cc84cbd74fc985a/shared/limit_sign.js
-[sign-issue]: https://github.com/jsbaughman/apps/issues/14
-[speed]: https://github.com/AnudeepPamidi1/speed-shift/blob/47d9d075b1445f8fbad9a273740842a1b5144c5e/README.md
-[zeiger-sign]: https://github.com/vucko-adv/apps/blob/8348aac4a6977fe6aac8940263624ac705d7f36e/apps/zeiger/README.md
-[zeiger-manifest]: https://github.com/vucko-adv/apps/blob/8348aac4a6977fe6aac8940263624ac705d7f36e/apps/zeiger/app.json
 [zeiger-code]: https://github.com/vucko-adv/apps/blob/8348aac4a6977fe6aac8940263624ac705d7f36e/shared/hud.js
 [gap-code]: https://github.com/chyiz/idrive7-cluster-plus/blob/9738cefa18ad0e04a308b2c6628743607f562994/apps/cluster_metrics/signals.js
-[adv-manifest]: https://github.com/eroobeeroo/idrive7-cluster-info/blob/9c4553532b1f5a1cf1e19d42ad2a614ff0c7f691/apps/cluster_layouts/app.json
 [adv-code]: https://github.com/eroobeeroo/idrive7-cluster-info/blob/9c4553532b1f5a1cf1e19d42ad2a614ff0c7f691/apps/cluster_layouts/dap.js
 [motion]: https://github.com/eroobeeroo/idrive7-cluster-info/blob/9c4553532b1f5a1cf1e19d42ad2a614ff0c7f691/apps/cluster_layouts/data.js
-
-## What the screen and log mean
-
-- Start manually on the visible, focused ID7 screen. Stop, leaving/covering the screen or toolkit panic cancels capture. Opening the screen does not start or resume capture. The screen updates at 3 Hz.
-- **Subscribing** means setup is running. **Awaiting first event** means registration returned, not that a provider is present or publishes. A change-only notifier may never send an initial value. **Setup failed** is separate per feed; ordinary rejection doesn't stop the others. **Not packaged** means the app manifest lacks the exact declaration and no attempt was made. Each row shows usable callbacks / all callbacks. **Stale** means no usable payload for at least ten seconds; a quiet change-only signal can become stale without losing its provider. **Last** after Stop is historical, not live. An unusable callback is distinct from silence. A received candidate only establishes that the callback ran with a payload, not the source's function or payload meaning.
-- The toolkit's `signals.proxy` + `signals.on` path uses one proxy per interface and does not call `watch()` or its initial getter. The build overlay closes a constructed proxy if its initialization fails; verified cleanup leaves that feed failed without stopping the others. If shutdown throws or rejects, the session stops and the screen reports that cleanup is unconfirmed and restart is blocked. Late callbacks are ignored. There is no native cancellation timeout: a hung init, subscription or shutdown can tie up the toolkit's queue and leave the screen stopping. Software RHMI rendering is used without the toolkit's optional clock/controller watches. No vehicle commands, ECU/CAN access, HUD/cluster overlay, scanning, alerts, or network export is implemented.
-- `adas-capture.json` is replaced in private app `data/` with mode `0600`. It retains at most 32 sampled records per feed (320 total, file cap 64 KiB). Each feed's log samples at most once per 250 ms while its on-screen counters track every callback. The file stores app-clock receipt milliseconds, fixed source identifiers and the allowlisted scalar values only; receipt-only rows have empty value objects. No vehicle/object IDs, GPS, images, raw objects or SDK paths/errors are saved. Batches flush about every two seconds and on Stop; an abrupt exit may lose pending records. Start replaces the last session's file. There is no fallback path: the pinned installer gives `data/` to MainApp UID `12201` and the app's group, with mode `0770`; the directory must match the app path and permitted ownership. A stale temp file is recovered on the next Start only if it is at least 30 seconds old and is a private, singly linked regular file owned by this app. A recent or unexpected temp path (including a symlink) is left alone and causes a clear log error.
-
-## Offline verification
-
-Run `node test/capture.test.js` with Node.js and `/tmp/opencode` available. The app source targets Node.js 8.7+. For a preview, use an authorized local DPF toolkit checkout containing `d2d03a711b9f5a39db8497f40cd22cbcaa213baf`. Run from this repo with Bash and Python 3.12:
-
-```sh
-set -euo pipefail
-KIT=/absolute/path/to/local/mgu-dpf-status
-REV=d2d03a711b9f5a39db8497f40cd22cbcaa213baf
-STAGE=$(mktemp -d /tmp/opencode/adas-debug.XXXXXXXX)
-git -C "$KIT" archive "$REV" kit/platform kit/runtime kit/localization kit/tools \
-  LICENSE NOTICE.zh-CN.md | tar -x -C "$STAGE"
-mkdir -p "$STAGE/apps/adas_debug"
-cp apps/adas_debug/app.json apps/adas_debug/*.js "$STAGE/apps/adas_debug/"
-cp "$STAGE/LICENSE" "$STAGE/apps/adas_debug/LICENSE"
-cp "$STAGE/NOTICE.zh-CN.md" "$STAGE/apps/adas_debug/NOTICE"
-python3.12 tools/build_id7.py "$STAGE" --preview-only
-node test/preview.js "$STAGE" "$STAGE/dist/adas_debug" "$STAGE/preview"
-node test/native-wire.js "$STAGE/dist/adas_debug"
-```
-
-The overlay never modifies the toolkit checkout. Fake transport is injected only in tests. Preview images use synthetic data and require no BMW SDK, catalog or car. The native regression loads the preview's packaged toolkit and uses a fake binding and synthetic config files; run it on a fresh SDK-free stage. It checks that a rejected `init()` closes the constructed handle exactly once and that a failed close blocks restart. This does not verify BMW's native cleanup behavior. The wrapper refuses to use a stage with existing `.mgu` or `.tgz` archives, even in preview mode. Use a fresh external stage rather than reusing old package outputs.
-
-### Package permission limits
-
-For packaging QA in the external overlay, put inert dummy `index.js` and `package.json` files in `$STAGE/oap-sdk`, then run `python3.12 tools/build_id7.py "$STAGE"`. Never install those artifacts. A future authorized operator can instead link their authorized local **ID7** SDK into a new overlay and use:
-
-```sh
-python3.12 tools/build_id7.py "$STAGE" --catalog /private/path/to/authorized-local-catalog.json
-```
-
-Without `--catalog`, the wrapper builds the declared superset and never reads a host catalog. With it, the wrapper requires ACC instance `1` with its notifier and runs the pinned toolkit's ordinary catalog fit, which reports excluded optional requests. The catalog is not copied into the app or archives. A fitted app attempts only the declarations that survive in its package manifest. Both forms output only ID7 layouts. SDK-containing archives must stay private and neither form is approval to install. The fit has only been checked with synthetic metadata, not an OEM catalog.
-
-The offline package's permissions are **requests**, not target grants. Only ACC is mandatory in `app.json`; other telemetry interfaces are marked optional for the standard toolkit. Optional metadata is not a promise that the target installer can drop an individual missing member from an otherwise-present interface. The normal catalog/permission generator can reject the package for a missing interface, instance, notifier or broadcast. If that happens, stop and have the exact supported declarations reviewed for a narrower package through the normal tooling. Do not fabricate a definition or bypass permissions.
-
-### Separately approved parked trial
-
-Before trial, review the exact source revision and installable local artifact and get separate owner approval for both and the scope below. Confirm the target catalog and grants for the declared instance and members using authorized standard tooling; do not acquire a private catalog for this repo. Keep the car parked in P throughout; the app does not enforce gear or speed.
-
-1. Open the center-screen app and verify there are no subscriptions until Start. Press Start once and record which registrations fail, stay silent, or receive callbacks; counters and the local file should agree with the sampling policy. Silence remains inconclusive.
-2. Check Stop and leaving the foreground separately. Verify no further accepted callbacks or log changes after cleanup (one final pending batch can be written on Stop). Reopening must require another Start. Stop the trial if cleanup fails or normal HMI behavior is affected.
-3. Do not induce ACC activation, drive, test collision/lane alerts or seek signs or leading vehicles for this trial. The check cannot establish road readiness, live lane geometry, ACC control semantics or calibrated units.
-
-The toolkit is based on [cauliflowermossgrape/idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) (MIT). The overlay preserves its licenses and translation notice. Public projects above are cited for interface facts and observations, not copied code or drawings. No OEM SDK, toolkit or catalog is vendored.

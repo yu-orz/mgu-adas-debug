@@ -1,106 +1,106 @@
 'use strict';
 
-// Run against an SDK-free stage, using the pinned toolkit's simulated HMI.
+// Exercise the packaged app and Ui against a synthetic RHMI resource bundle.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { packagedFeeds } = require('../apps/adas_debug/feeds');
-const args = process.argv.slice(2);
-if (args.length !== 3) throw new Error('Usage: node test/preview.js <staged-toolkit> <staged-app> <new-output-dir>');
-const [toolkit, stage, out] = args.map((p) => path.resolve(p));
-const sdk = path.join(stage, 'source', 'node_modules', 'oap-sdk');
-const declared = packagedFeeds(JSON.parse(fs.readFileSync(path.join(stage, 'source', 'manifest.json'), 'utf8')));
-const ids = new Set(declared.map((f) => f.id));
-const groups = new Set(declared.map((f) => f.iface)).size;
-assert(ids.has('acc') && ids.has('sign'), 'Preview fixtures require the ACC and sign declarations');
-assert(!fs.existsSync(path.join(sdk, 'index.js')) && !fs.existsSync(path.join(sdk, 'package.json')), 'Use --preview-only');
-fs.mkdirSync(out, 0o700);
+const { EventEmitter } = require('events');
+const stage = path.resolve(process.argv[2] || 'dist/adas_debug');
+const runtime = path.join(stage, 'source/javascript');
+const kit = require(path.join(runtime, 'kit/mgu'));
+const { FEEDS } = require(path.join(runtime, 'feeds'));
+const { draw } = require(path.join(runtime, 'dashboard'));
 const dataDir = path.join(stage, 'data');
+const out = path.join(stage, 'preview');
+assert(!fs.existsSync(path.join(stage, 'source/node_modules/oap-sdk')));
 fs.mkdirSync(dataDir, 0o700);
-process.env.MGU_PANIC_DIR = out;
-process.env.MGU_RENDERER = 'software';
-const { headUnit } = require(path.join(toolkit, 'kit', 'tools', 'hu-stub'));
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let texts = [], frame = null, fault = false;
-const hu = headUnit(stage, {
-    live: true, dataDir,
-    log: { info() {}, warn() {}, debug() {}, error() { fault = true; console.error.apply(console, arguments); } },
-    image: (name, cv) => { if (name === 'MAIN_GFX') frame = Buffer.isBuffer(cv) ? cv : cv.png(); },
-});
-const canvas = hu.ctx.canvas;
-hu.ctx.canvas = (w, h) => {
-    texts = [];
-    const cv = canvas(w, h), text = cv.text;
-    cv.text = function (value) { texts.push(value); return text.apply(this, arguments); };
-    return cv;
+fs.mkdirSync(out);
+const description = fs.readFileSync(path.join(stage, 'rhmiData/uiDescription/uiDescription.json'), 'utf8');
+const buttons = {};
+for (const name of ['BTN_START', 'BTN_STOP', 'MAIN_GFX']) {
+    assert(description.includes(name));
+    buttons[name] = new EventEmitter();
+}
+const images = [], models = [], held = new Set();
+buttons.MAIN_GFX.setValue = (row, cell, file, type) => {
+    assert.deepStrictEqual([row, cell, type], [0, 'Graphic', 'Asset']);
+    assert(held.has(file));
+    images.push(fs.readFileSync(file));
 };
+const bundle = {
+    createResourceHandles([file]) { assert(!held.has(file)); held.add(file); },
+    getResourceHandle(file) { return file; },
+    destroyResourceHandles([file]) { assert(held.delete(file)); },
+};
+const log = { info() {}, debug() {}, warn: assert.fail, error: assert.fail };
+const ui = new kit.Ui({ rhmiApplication: { getByName: name => buttons[name], getResourceBundle: () => bundle } }, log);
 const emit = new Map();
 let opened = 0, closed = 0;
-let focus = true, onFocus;
-hu.ui.hasFocus = () => focus;
-hu.ui.onFocus = (fn) => { onFocus = fn; };
-hu.ctx.signals = {
+const signals = {
     proxy(iface, instance) {
-        assert(declared.some((f) => f.iface === iface));
         assert.strictEqual(instance, '1');
         opened++;
         return Promise.resolve({ iface, shutdown() { closed++; } });
     },
     on(handle, field, fn) {
-        const feed = declared.find((f) => f.iface === handle.iface && f.name === field);
-        assert(feed);
-        if (feed.id === 'yaw') return Promise.reject(new Error('test notifier error'));
+        const feed = FEEDS.find(f => f.iface === handle.iface && f.name === field);
+        if (feed.id === 'lca') return Promise.reject(new Error('fixture'));
         emit.set(feed.id, fn);
-        return Promise.resolve();
     },
 };
+const dashboard = require(path.join(runtime, 'dashboard'));
+dashboard.draw = (cv, d) => {
+    models.push(d);
+    draw(cv, d);
+};
 async function expect(name, predicate) {
-    for (let i = 0; i < 50 && !(frame && predicate()); i++) await wait(100);
-    assert(frame && predicate(), 'Missing preview frame: ' + name);
-    fs.writeFileSync(path.join(out, name + '.png'), frame);
+    for (let i = 0; i < 40; i++) {
+        if (images.length && predicate(models[images.length - 1])) {
+            fs.writeFileSync(path.join(out, name + '.png'), images[images.length - 1]);
+            assert(held.size <= 2);
+            return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail('Missing frame ' + name);
 }
 
 (async () => {
+    let app;
+    kit.run = impl => { app = impl.start({ ui, signals, dataDir, log }); };
+    require(path.join(runtime, 'app'));
     try {
-        hu.start();
-        await expect('idle', () => texts.some((s) => s.startsWith('Not started')) && texts.includes('Unseen'));
+        ui._setVisible('MAIN', true);
+        await expect('idle', d => d.status === '開始待ち');
         assert.strictEqual(opened, 0);
-        hu.ui.comp('BTN_START').emit('action');
-        const other = ids.has('yaw') ? 'Setup failed' : 'Not packaged';
-        await expect('awaiting', () => texts.includes('Awaiting first event') && texts.includes(other));
-        emit.get('acc')({ noAccField: 1 });
-        emit.get('acc')({ activeCruiseControl: 0, vin: 'SYNTHETIC_TEST_ID' });
+        buttons.BTN_START.emit('action');
+        await expect('awaiting', d => d.debug.includes('LCA 失敗 0') && d.debug.includes('ACC 待機 0'));
+        emit.get('acc')({ activeCruiseControl: { symbolACC: 1, bars: 3 }, vin: 'SYNTHETIC_TEST_ID' });
         emit.get('sign')({ presentClassLimitSpeed: 10, unitOfMeasurementSpeedLimit: 0, presentWithdrawalLimitSpeed: 1 });
-        if (ids.has('lateral')) emit.get('lateral')({ unknown: { keys: ['TEST'] } });
-        await expect('received', () => texts.includes('Raw 0') && texts.includes('50 km/h sign') &&
-            (!ids.has('lateral') || texts.includes('Receipt only')) && texts.includes('ACC display  1/2') && texts.includes(other));
-        await wait(300);
-        emit.get('acc')({ activeCruiseControl: { symbolACC: 'LDM_CAR_OFF', bars: 0, vin: 'SYNTHETIC_TEST_ID' } });
-        await expect('acc-struct', () => texts.includes('Raw symbol LDM_CAR_OFF / bars 0'));
-        hu.ui.home();
-        await hu.ui.open('MAIN');
-        await expect('stopped', () => texts.some((s) => s.startsWith('Stopped')) && texts.includes('Last: Raw symbol LDM_CAR_OFF / bars 0'));
-        const log = fs.readFileSync(path.join(dataDir, 'adas-capture.json'), 'utf8');
-        const records = JSON.parse(log).records;
-        assert.strictEqual(records.find((r) => r.feed === 'acc').values.activeCruiseControl, 0);
-        assert.deepStrictEqual(records.filter((r) => r.feed === 'acc')[1].values, { symbolACC: 'LDM_CAR_OFF', bars: 0 });
-        if (ids.has('lateral')) assert.deepStrictEqual(records.find((r) => r.feed === 'lateral').values, {});
-        assert(!log.includes('SYNTHETIC_TEST_ID'));
-        assert.strictEqual(opened, groups);
-        assert.strictEqual(closed, groups);
-        hu.ui.comp('BTN_START').emit('action');
-        await expect('restarted', () => texts.includes('Awaiting first event'));
-        focus = false;
-        onFocus('MAIN', false);
+        emit.get('gap')({ gapVehicleDrivingAhead: 48, statusMeasurementVehicleDrivingAhead: 1 });
+        emit.get('front')({ frontVehicleGapX: 116 });
+        emit.get('steering')(-36.5);
+        emit.get('yaw')(7.8);
+        emit.get('lateral')({});
+        await expect('received', d => d.speed === 50 && d.state === 'オン' && d.debug.includes('横方向 通知のみ 1'));
+        emit.get('front')({});
+        emit.get('gap')(null);
+        emit.get('acc')({ activeCruiseControl: { symbolACC: 'LDM_CAR_OFF', bars: 0 } });
+        await expect('invalid', d => d.lead === '不明' && d.state === 'オフ');
+        ui._setVisible('MAIN', false);
+        ui._setVisible('MAIN', true);
+        await expect('stopped', d => d.status === '停止済み' && d.speed === null && d.code === undefined);
+        const saved = fs.readFileSync(path.join(dataDir, 'adas-capture.json'), 'utf8');
+        assert(!saved.includes('SYNTHETIC_TEST_ID'));
+        assert.deepStrictEqual(JSON.parse(saved).records.find(r => r.feed === 'acc').values, { symbolACC: 1, bars: 3 });
+        assert.strictEqual(closed, opened);
+        buttons.BTN_START.emit('action');
+        await expect('restart', d => d.debug.includes('ACC 待機 0'));
+        ui._setFocus('MAIN', false);
         emit.get('acc')({ activeCruiseControl: true });
-        focus = true;
-        await expect('focus-lost', () => texts.some((s) => s.startsWith('Stopped')) && texts.includes('ACC display  0/0'));
-        assert.strictEqual(opened, 2 * groups);
-        assert.strictEqual(closed, 2 * groups);
-        assert.strictEqual(fault, false);
-        console.log('PASS: SDK-free ID7 preview (mixed outcomes, ACC zero, signs, receipt only and teardown)');
-    } finally {
-        hu.ui.home();
-        if (hu.panic) hu.panic.close();
-    }
-})().catch((e) => { console.error(e); process.exitCode = 1; });
+        await expect('focus-lost', d => d.status === '停止済み' && d.debug.includes('ACC 停止 0'));
+        assert.strictEqual(opened, 2 * new Set(FEEDS.map(f => f.iface)).size);
+        assert.strictEqual(closed, opened);
+        console.log('PASS: packaged ID7 dashboard, resources, log, visibility and focus');
+    } finally { app.stop(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

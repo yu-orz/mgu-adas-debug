@@ -2,23 +2,23 @@
 
 const INSTANCE = '1';
 const FEEDS = [
-    { id: 'acc', label: 'ACC display', iface: 'de.bmw.infotainment.displaydataserver.DisplayDataServer',
+    { id: 'acc', label: 'ACC', iface: 'de.bmw.infotainment.displaydataserver.DisplayDataServer',
         name: 'functionalLibraryData' },
-    { id: 'sign', label: 'Speed-limit sign', iface: 'de.bmw.dass.TrafficSignRecognition', name: 'TrafficSignRecognition', event: true,
+    { id: 'sign', label: '標識', iface: 'de.bmw.dass.TrafficSignRecognition', name: 'TrafficSignRecognition', event: true,
         members: ['presentClassLimitSpeed', 'unitOfMeasurementSpeedLimit', 'presentWithdrawalLimitSpeed'], max: 255 },
-    { id: 'gap', label: 'Lead gap', iface: 'de.bmw.dass.GapVehicleAhead', name: 'GapVehicleDrivingAhead',
+    { id: 'gap', label: '車間', iface: 'de.bmw.dass.GapVehicleAhead', name: 'GapVehicleDrivingAhead',
         members: ['gapVehicleDrivingAhead', 'statusMeasurementVehicleDrivingAhead'], max: 65535 },
-    { id: 'front', label: 'Front vehicle', iface: 'de.bmw.dass.GapVehicleAhead', name: 'DataFrontVehicle',
+    { id: 'front', label: '前方', iface: 'de.bmw.dass.GapVehicleAhead', name: 'DataFrontVehicle',
         members: ['frontVehicleGapX'], max: 65535 },
-    { id: 'steering', label: 'Steering', iface: 'de.bmw.chassis.SteeringAngle', name: 'ActualSteeringAngleDriver', scalar: true },
-    { id: 'yaw', label: 'Yaw', iface: 'de.bmw.infotainment.vehicle.CDS2', name: 'statusYawVelocityVehicle', scalar: true },
-    { id: 'adv', label: 'ADV function', iface: 'de.bmw.dass.AssistedDrivingViewFunctionInput',
+    { id: 'steering', label: '操舵', iface: 'de.bmw.chassis.SteeringAngle', name: 'ActualSteeringAngleDriver', scalar: true },
+    { id: 'yaw', label: 'ヨー', iface: 'de.bmw.infotainment.vehicle.CDS2', name: 'statusYawVelocityVehicle', scalar: true },
+    { id: 'adv', label: 'ADV', iface: 'de.bmw.dass.AssistedDrivingViewFunctionInput',
         name: 'assistedDrivingViewFunctionInputIbVip', event: true, candidate: true },
-    { id: 'lateral', label: 'ADV lateral', iface: 'de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput',
+    { id: 'lateral', label: '横方向', iface: 'de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput',
         name: 'lateralFunctionInputAssistedDrivingView', event: true, candidate: true },
-    { id: 'lca', label: 'ADV lateral collision', iface: 'de.bmw.dass.driverassistanceapplications.AssistedDrivingViewLateralCollisionAvoidance',
+    { id: 'lca', label: 'LCA', iface: 'de.bmw.dass.driverassistanceapplications.AssistedDrivingViewLateralCollisionAvoidance',
         name: 'assistedDrivingViewLcaInput', event: true, candidate: true },
-    { id: 'objects', label: 'ADV object list', iface: 'de.bmw.dass.pad.communication.ObjectListSuAAR',
+    { id: 'objects', label: '物体', iface: 'de.bmw.dass.pad.communication.ObjectListSuAAR',
         name: 'suAARObjectList', event: true, candidate: true },
 ];
 
@@ -43,11 +43,11 @@ function unsigned(v, max) { return Number.isInteger(v) && v >= 0 && v <= max; }
 
 function accFields(payload) {
     const acc = member(payload, 'activeCruiseControl');
-    if (typeof acc === 'boolean' || unsigned(acc, 255)) return { activeCruiseControl: acc === 0 ? 0 : acc };
     const symbol = member(acc, 'symbolACC');
     const nestedBars = member(acc, 'bars');
     const bars = unsigned(nestedBars, 255) ? nestedBars : member(payload, 'accBarsHUD');
     const result = {};
+    if (typeof acc === 'boolean' || unsigned(acc, 255)) result.activeCruiseControl = acc === 0 ? 0 : acc;
     if (typeof symbol === 'boolean' || unsigned(symbol, 255) || symbol === 'LDM_CAR_OFF') result.symbolACC = symbol;
     if (unsigned(bars, 255)) result.bars = bars;
     return Object.keys(result).length ? result : null;
@@ -75,21 +75,23 @@ function sample(feed, payload) {
     } catch (e) { return null; }
 }
 
-// One proxy per interface, independent outcome per event. The pinned toolkit's
-// on() registers a notifier without watch()'s automatic getter.
+// One proxy per interface, independent outcome per event.
+// on() registers a notifier without an initial getter.
 function subscribeFeedGroup(signals, feeds, receive, status) {
     let proxy, cancelled = false, closing, cleanupUnknown = false;
-    const ready = Promise.resolve().then(() => {
-        if (!cancelled) return signals.proxy(feeds[0].iface, INSTANCE);
-    }).then((handle) => {
-        proxy = handle;
+    const ready = Promise.resolve().then(async () => {
         if (cancelled) return;
-        if (!proxy || typeof proxy.shutdown !== 'function') throw new Error('Missing proxy shutdown');
+        proxy = await signals.proxy(feeds[0].iface, INSTANCE);
+        if (!proxy || typeof proxy.shutdown !== 'function') {
+            cleanupUnknown = true;
+            throw new Error('Missing proxy shutdown');
+        }
+        if (cancelled) return;
         return Promise.all(feeds.map((feed) => Promise.resolve().then(() => {
             if (!cancelled) return signals.on(proxy, feed.name, (payload) => { if (!cancelled) receive(feed, payload); });
         }).then(() => { if (!cancelled) status(feed, true); }, () => { if (!cancelled) status(feed, false); })));
     }).catch((error) => {
-        cleanupUnknown = !!error && error.code === 'ADAS_PROXY_CLEANUP_UNKNOWN';
+        if (error && error.code === 'ADAS_PROXY_CLEANUP_UNKNOWN') cleanupUnknown = true;
         if (!cancelled) feeds.forEach((feed) => status(feed, false, cleanupUnknown));
     });
     return {
@@ -104,22 +106,4 @@ function subscribeFeedGroup(signals, feeds, receive, status) {
     };
 }
 
-function format(feed, values) {
-    if (!Object.keys(values).length) return 'Receipt only';
-    const present = (v) => v === undefined ? '-' : v;
-    if (feed.id === 'acc') return values.activeCruiseControl !== undefined ? 'Raw ' + values.activeCruiseControl :
-        'Raw symbol ' + present(values.symbolACC) + ' / bars ' + present(values.bars);
-    if (feed.id === 'sign') {
-        const { presentClassLimitSpeed: cls, unitOfMeasurementSpeedLimit: unit, presentWithdrawalLimitSpeed: wd } = values;
-        if (Number.isInteger(cls) && cls > 0 && cls <= 30 && cls !== 29 && wd === 1 && (unit === 0 || unit === 1)) {
-            return cls * 5 + (unit === 0 ? ' km/h' : ' mph') + ' sign';
-        }
-        return 'Raw class ' + present(cls) + ', unit ' + present(unit) + ', withdrawal ' + present(wd);
-    }
-    if (feed.id === 'gap') return 'Raw gap ' + present(values.gapVehicleDrivingAhead) +
-        ' / status ' + present(values.statusMeasurementVehicleDrivingAhead);
-    if (feed.id === 'front') return 'Raw X gap ' + values.frontVehicleGapX;
-    return 'Raw ' + values.raw;
-}
-
-module.exports = { INSTANCE, FEEDS, packagedFeeds, sample, subscribeFeedGroup, format };
+module.exports = { INSTANCE, FEEDS, packagedFeeds, sample, subscribeFeedGroup };

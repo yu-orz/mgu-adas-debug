@@ -1,12 +1,13 @@
 {
   "id": "adas_debug",
-  "title": "ADAS Debug",
-  "description": "Read-only driver-assistance feed viewer",
-  "version": "0.3.0",
+  "title": "運転支援モニター",
+  "description": "先行車・車間、ACC、制限速度、操舵角とヨーの推定表示（読み取り専用）",
+  "version": "0.4.0",
   "vendor": "custom",
+  "license": "UNLICENSED",
   "loggingId": "OAJ3",
   "iconGlyph": "A",
-  "language": "en",
+  "language": "ja",
   "mguHmi": ["ID7"],
   "signals": {
     "de.bmw.infotainment.displaydataserver.DisplayDataServer": {
@@ -26,8 +27,8 @@
     {
       "name": "MAIN",
       "kind": "canvas",
-      "title": "ADAS Debug",
-      "buttons": [["BTN_START", "Start"], ["BTN_STOP", "Stop"]]
+      "title": "運転支援モニター（推定表示）",
+      "buttons": [["BTN_START", "開始"], ["BTN_STOP", "停止"]]
     }
   ],
   "settings": []

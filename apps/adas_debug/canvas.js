@@ -1,0 +1,70 @@
+'use strict';
+
+// Dependency-free RGB PNG for the ID7 graphic cell. Glyphs are 64 px alpha masks.
+const zlib = require('zlib');
+const data = zlib.inflateSync(require('fs').readFileSync(require('path').join(__dirname, 'glyphs.pack')));
+const start = data.indexOf(10) + 1;
+const metrics = JSON.parse(data.toString('utf8', 0, start));
+
+function chunk(type, payload) {
+    const out = Buffer.alloc(12 + payload.length);
+    out.writeUInt32BE(payload.length, 0);
+    out.write(type, 4);
+    payload.copy(out, 8);
+    let crc = -1;
+    for (let i = 4; i < out.length - 4; i++) {
+        crc ^= out[i];
+        for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    out.writeUInt32BE(~crc >>> 0, out.length - 4);
+    return out;
+}
+
+function canvas(width, height) {
+    const stride = width * 3 + 1;
+    const rgb = Buffer.alloc(height * stride); // first byte of each row = filter None
+    function rect(x, y, w, h, color) {
+        const pixel = Buffer.from([color >> 16, color >> 8, color]);
+        for (let i = y; i < y + h; i++) {
+            const at = i * stride + 1 + x * 3;
+            rgb.fill(pixel, at, at + w * 3);
+        }
+    }
+    function circle(x, y, r, color) {
+        for (let i = -r; i <= r; i++) {
+            const dx = Math.round(Math.sqrt(r * r - i * i));
+            rect(x - dx, y + i, 2 * dx + 1, 1, color);
+        }
+    }
+    function text(value, x, y, size, color, center) {
+        const glyphs = Array.from(String(value), c => metrics[c] || metrics['?']);
+        const scale = size / 64;
+        const widths = glyphs.map(g => Math.round(g[1] * scale));
+        if (center) x -= Math.round(widths.reduce((a, b) => a + b, 0) / 2);
+        const ink = [color >> 16, (color >> 8) & 255, color & 255];
+        glyphs.forEach(([offset, w], n) => {
+            for (let j = 0; j < Math.floor(80 * scale); j++) {
+                const row = start + offset + Math.floor(j / scale) * w;
+                let p = (y + j - Math.round(60 * scale)) * stride + 1 + x * 3;
+                for (let i = 0; i < widths[n]; i++, p += 3) {
+                    const a = data[row + Math.floor(i / scale)];
+                    if (!a) continue;
+                    for (let k = 0; k < 3; k++) rgb[p+k] += (ink[k] - rgb[p+k]) * a / 255;
+                }
+            }
+            x += widths[n];
+        });
+    }
+    function png() {
+        const header = Buffer.alloc(13);
+        header.writeUInt32BE(width, 0);
+        header.writeUInt32BE(height, 4);
+        header[8] = 8;
+        header[9] = 2;
+        return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+            chunk('IDAT', zlib.deflateSync(rgb, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
+    }
+    return { text, rect, circle, png };
+}
+
+module.exports = { canvas };
