@@ -48,35 +48,27 @@ with tempfile.TemporaryDirectory() as tmp:
         assert package['mguHmi'] == ['ID7'] and package['name'] == spec['id']
         assert archive.extractfile('package/' + package['main']).read() == (app / 'main.js').read_bytes()
         assert package['version'] == spec['version']
-        for name in ('kit/signals.js', 'glyphs.pack', 'dashboard.js', 'LICENSE', 'NOTICE'):
+        for name in ('kit/signals.js', 'glyphs.pack', 'dashboard.js', 'fallback.js', 'LICENSE', 'NOTICE'):
             assert 'package/javascript/' + name in files
         manifest = json.load(archive.extractfile('package/manifest.json'))
-        assert spec['signals'] == {}
+        assert len(spec['signals']) == 18 and spec['version'] == '0.5.3'
         ui = 'package/rhmiData/uiDescriptions/ID7/'
         xml = archive.extractfile(ui + 'application.xml').read()
         assert b'LT_State_Laptimer' in xml and b'LT_Label_1Graphic_Scalable' in xml
-        assert b'name="Bar"' not in xml
+        assert b'name="Bar"' in xml
         for lang in ('ja_JP', 'en_GB'):
             texts = json.load(archive.extractfile('package/rhmiData/variantGroups/Common/texts/' + lang + '.json'))
             assert texts['SID_ADAS_DEBUG_MAIN_TITLE'] == 'ADAS BOOT v' + spec['version']
+            assert texts['SID_ADAS_DEBUG_BTN_START'] == '開始'
+            assert texts['SID_ADAS_DEBUG_BTN_STOP'] == '停止'
         assert package['mguAppStartType'] == 'manually'
         assert package['author'] == 'yu-orz'
-        assert set(manifest['proxies']).isdisjoint(json.loads((app / 'dashboard.json').read_text())['signals'])
-    for scenario in ('blue', 'handle', 'reopen'):
-        preview(output, scenario)
-
-    spec = json.loads((app / 'dashboard.json').read_text())
-    shutil.copyfile(app / 'dashboard.json', tree / app.relative_to(root) / 'app.json')
-    output = tree / build['output'].format(**spec)
-    subprocess.run(command, cwd=tree, env=env, check=True)
-    with tarfile.open(output) as archive:
-        manifest = json.load(archive.extractfile('package/manifest.json'))
         for iface, fields in spec['signals'].items():
             entry = manifest['proxies'][iface]
             assert entry['instances'] == '1' and 'methods' not in entry
             assert entry.get('broadcasts') == fields.get('_broadcasts')
             assert entry.get('attributes', {}) == {k: 's' for k in fields if not k.startswith('_')}
-    for scenario in ("full", "glyphs", "graphic", "startup", "safe"):
+    for scenario in ("full", "handle", "reopen", "glyphs", "graphic", "startup", "safe"):
         preview(output, scenario)
     assert all(fields.get("_optional") for fields in spec["signals"].values())
     acc = "de.bmw.infotainment.displaydataserver.DisplayDataServer"

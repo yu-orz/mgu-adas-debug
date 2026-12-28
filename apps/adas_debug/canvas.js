@@ -53,7 +53,10 @@ function canvas(width, height) {
     }
     function text(value, x, y, size, color, center) {
         const { metrics, data, start } = loadFont();
-        const glyphs = Array.from(String(value), c => metrics[c] || metrics['?']);
+        const glyphs = Array.from(String(value), c => {
+            if (!metrics[c]) throw new Error('Missing glyph: ' + c);
+            return metrics[c];
+        });
         const scale = size / 64;
         const widths = glyphs.map(g => Math.round(g[1] * scale));
         if (center) x -= Math.round(widths.reduce((a, b) => a + b, 0) / 2);

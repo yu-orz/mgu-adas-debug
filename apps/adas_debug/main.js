@@ -22,15 +22,7 @@ mgu.run({
     start(ctx) {
         title(ctx, 'START');
         try {
-            if (ctx.spec.config && ctx.spec.config.dashboard) return startDashboard(ctx);
-            ctx.log.info('ADAS canvas probe v' + ctx.spec.version);
-            const display = createDisplay(ctx);
-            ctx.ui.onVisible((name, visible) => {
-                if (name === 'MAIN' && visible) display(true);
-            });
-            display(true);
-            const timer = setInterval(() => display(false), 5000);
-            return { stop() { clearInterval(timer); } };
+            return startDashboard(ctx);
         } catch (e) {
             showError(ctx, 'START ERROR - CHECK LOG');
             throw e; // Preserve the runtime's crash-loop protection.
@@ -89,7 +81,7 @@ function createDisplay(ctx, capture) {
     const dir = path.resolve(__dirname, '../../rhmiData/resources');
     const prefix = 'adas_' + Date.now().toString(36) + '_';
     const held = [];
-    let lastPush = 0, blue;
+    let lastPush = 0, lastTitle = '', english = false;
     let busy = false, last = '', sequence = 0, redraw = false, failed = false;
     let stage;
     function report(e, forced) {
@@ -110,20 +102,22 @@ function createDisplay(ctx, capture) {
             if (!forced && !ui.isVisible('MAIN')) return;
             stage = 'PNG';
             const { canvas } = require('./canvas');
-            const dashboard = capture && require('./dashboard');
-            const model = capture && dashboard.interpret(capture.summary());
-            const key = capture ? JSON.stringify(model) : 'blue';
+            const dashboard = require('./dashboard');
+            const model = dashboard.interpret(capture.summary());
+            const key = JSON.stringify(model);
             if (!forced && key === last && !failed && Date.now() - lastPush < 5000) return;
             const announce = forced || failed || !sequence;
             if (announce) title(ctx, 'PNG');
-            let png = blue;
-            if (!png) {
-                const cv = canvas(1600, 520);
-                if (capture) dashboard.draw(cv, model);
-                else cv.rect(0, 0, 1600, 520, 0x0066ff);
-                png = cv.png();
-                if (!capture) blue = png;
+            const cv = canvas(1600, 520);
+            if (!english) {
+                try { dashboard.draw(cv, model); }
+                catch (e) {
+                    ctx.log.warn('ADAS switching to English display: ' + e);
+                    english = true;
+                }
             }
+            if (english) require('./fallback').draw(cv, model);
+            const png = cv.png();
             stage = 'FILE';
             if (!sequence) prepareResources(dir);
             const file = path.join(dir, prefix + (sequence % 4) + '.png');
@@ -152,7 +146,8 @@ function createDisplay(ctx, capture) {
             lastPush = Date.now();
             stage = 'RELEASE';
             if (held.length > 2) await bundle.destroyResourceHandles([held.shift()]);
-            if (announce || failed) title(ctx, capture ? 'DASH SENT' : 'BLUE SENT');
+            if (announce || failed || lastTitle !== model.title) title(ctx, model.title);
+            lastTitle = model.title;
             failed = false;
         } catch (e) {
             report(e, forced);

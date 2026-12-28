@@ -21,7 +21,8 @@ for (const name of ['BTN_START', 'BTN_STOP', 'MAIN_GFX']) {
     assert(description.includes(name));
     buttons[name] = new EventEmitter();
 }
-buttons.MAIN_TITLE = { setValue() {} };
+const titles = [];
+buttons.MAIN_TITLE = { setValue(row, key, value) { titles.push(value); } };
 const images = [], models = [], held = new Set();
 buttons.MAIN_GFX.setValue = (row, cell, file, type) => {
     assert.deepStrictEqual([row, cell, type], [0, 'Graphic', 'Asset']);
@@ -89,6 +90,7 @@ async function expect(name, predicate) {
         emit.get('yaw')(7.8);
         for (const id of Object.keys(samples)) emit.get(id)(samples[id]);
         await expect('received', d => d.speed === 50 && d.state === 'オン' && d.level === 2 && d.assist && d.distance === 28.5);
+        assert(titles.includes('ADAS v0.5.3 RUNNING 20/20'));
         emit.get('front')({});
         emit.get('gap')(null);
         emit.get('acc')({ activeCruiseControl: { symbolACC: 'LDM_CAR_OFF', bars: 0 } });

@@ -16,7 +16,7 @@ const state = require(path.join(rhmi, 'uiDescriptions/ID7/uiDescription.json')).
 const controls = { MAIN: new EventEmitter() };
 for (const c of Object.values(state.components)) controls[c.name] = new EventEmitter();
 const frames = [], titles = [], handles = new Set();
-const probe = ['blue', 'handle', 'reopen'].includes(scenario);
+
 const version = require(path.join(source, 'package.json')).version;
 let updates = 0;
 controls.MAIN.updateResources = async () => {
@@ -74,55 +74,46 @@ async function waitFor(test) {
     if (scenario === 'glyphs') fs.renameSync(glyphs, glyphs + '.bak');
     if (scenario === 'safe') fs.writeFileSync(path.join(data, 'safeboot.json'), '{"fails":2}');
     if (scenario === 'startup') fs.writeFileSync(path.join(source, 'manifest.json'), '{');
-    if (probe) {
-        for (const file of ['glyphs.pack', 'dashboard.js', 'feeds.js', 'capture.js', 'local-log.js']) {
-            fs.renameSync(path.join(source, 'javascript', file), path.join(stage, file));
-        }
-    }
     require(source);
     await waitFor(() => initialized && opened);
     assert.strictEqual(mapped, uuid);
     assert(titles.every(t => t.startsWith('ADAS v' + version + ' ')));
-    if (probe) {
-        assert.deepStrictEqual(Object.keys(controls).sort(), ['MAIN', 'MAIN_GFX', 'MAIN_TITLE']);
-        assert(titles.includes('ADAS v' + version + ' START'));
-        if (scenario === 'handle') {
-            await waitFor(() => titles.some(t => t.endsWith('DISPLAY ERROR HANDLE')));
-            assert.strictEqual(frames.length, 0);
-            return;
-        }
-        await waitFor(() => frames.some(f => f.opened) && titles.some(t => t.endsWith('BLUE SENT')));
-        assert.strictEqual(frames[0].opened, 0);
-        const png = frames[frames.length - 1].png;
-        assert.strictEqual(png.readUInt32BE(16), 1600);
-        assert.strictEqual(png.readUInt32BE(20), 520);
-        assert.strictEqual(png[25], 6);
-        const row = Buffer.alloc(6401);
-        row.fill(Buffer.from([0, 102, 255, 255]), 1);
-        const pixels = require('zlib').inflateSync(png.slice(41, 41 + png.readUInt32BE(33)));
-        assert(pixels.equals(Buffer.concat(Array(520).fill(row))));
-        if (scenario === 'reopen') {
-            const count = frames.length;
-            controls.MAIN.emit('visible', {visible: false});
-            controls.MAIN.emit('visible', {visible: true});
-            await waitFor(() => frames.length > count && handles.size === 2);
-        }
-        assert(!fs.existsSync(path.join(data, 'adas-capture.json')));
+    if (scenario === 'handle') {
+        await waitFor(() => titles.some(t => t.endsWith('DISPLAY ERROR HANDLE')));
+        assert.strictEqual(frames.length, 0);
         return;
     }
     if (scenario === 'safe' || scenario === 'startup') {
         await waitFor(() => titles.some(t => t.includes(scenario === 'safe' ? 'SAFE MODE' : 'START ERROR')));
         return;
     }
-    if (scenario === 'glyphs' || scenario === 'graphic') {
-        await waitFor(() => titles.some(t => t.includes('DISPLAY ERROR')));
-        if (rejectGraphic) {
-            assert.strictEqual(handles.size, 0);
-            rejectGraphic = false;
-        } else fs.renameSync(glyphs + '.bak', glyphs);
-        await waitFor(() => titles.includes('ADAS v' + version + ' DASH SENT'));
+    if (rejectGraphic) {
+        await waitFor(() => titles.some(t => t.includes('DISPLAY ERROR GRAPHIC')));
+        assert.strictEqual(handles.size, 0);
+        rejectGraphic = false;
     }
-    await waitFor(() => frames.some(f => f.opened));
+    const ready = 'ADAS v' + version + (scenario === 'empty' ? ' READY 0/0' : ' READY');
+    await waitFor(() => frames.some(f => f.opened) && titles.includes(ready));
+    const png = frames[0].png;
+    assert.strictEqual(png.readUInt32BE(16), 1600);
+    assert.strictEqual(png.readUInt32BE(20), 520);
+    assert.strictEqual(png[25], 6);
+    if (scenario === 'glyphs') {
+        assert(!titles.some(t => t.includes('DISPLAY ERROR')));
+        assert(fs.readFileSync(path.join(data, 'adas_debug.log'), 'utf8').includes('English display'));
+    }
+    if (scenario === 'reopen') {
+        const count = frames.length;
+        controls.MAIN.emit('visible', {visible: false});
+        controls.MAIN.emit('visible', {visible: true});
+        await waitFor(() => frames.length > count && handles.size === 2);
+        const now = Date.now;
+        Date.now = () => now() + 6000;
+        const reopened = frames.length;
+        await waitFor(() => frames.length > reopened);
+        Date.now = now;
+        assert(frames[frames.length - 1].png.equals(png));
+    }
     if (scenario === 'full') assert.strictEqual(frames[0].opened, 0);
     const log = path.join(data, 'adas-capture.json');
     assert(!fs.existsSync(log));
@@ -133,6 +124,10 @@ async function waitFor(test) {
     } else {
         // No native SOME/IP binding. Every declared proxy must fail independently.
         await waitFor(() => fs.existsSync(log) && frames.some(f => !f.png.equals(frames[0].png)));
+        const total = scenario === 'no-acc' ? 1 : 20;
+        await waitFor(() => titles.includes('ADAS v' + version + ' RUNNING 0/' + total));
+        controls.BTN_STOP.emit('action');
+        await waitFor(() => titles.includes('ADAS v' + version + ' STOPPED'));
         assert.deepStrictEqual(JSON.parse(fs.readFileSync(log)).records, []);
     }
     assert.strictEqual(opened, 1);

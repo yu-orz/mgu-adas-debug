@@ -10,6 +10,11 @@ const errors = { log: 'ログ保存失敗', close: '解除未確認・再開不�
 
 function interpret(summary) {
     const live = summary.phase === 'running';
+    const total = summary.feeds.filter(row => row.health !== 'omitted').length;
+    const subscribed = summary.feeds.filter(row => row.health === 'awaiting').length;
+    const title = live ? 'RUNNING ' + subscribed + '/' + total :
+        summary.error ? summary.error.toUpperCase() + ' ERROR' :
+        summary.phase === 'idle' ? (total ? 'READY' : 'READY 0/0') : summary.phase.toUpperCase();
     const data = {};
     const status = errors[summary.error] || phases[summary.phase];
     const debug = FEEDS.map(({ id, label }, i) => {
@@ -48,9 +53,9 @@ function interpret(summary) {
     const { presentClassLimitSpeed: cls, unitOfMeasurementSpeedLimit: unit, presentWithdrawalLimitSpeed: wd } = data.sign;
     const speed = cls > 0 && cls <= 30 && cls !== 29 && wd === 1 && (unit === 0 || unit === 1) ? cls * 5 : null;
     return {
-        status,
+        status, title,
         idle: summary.phase === 'idle',
-        unavailable: summary.feeds.every(row => row.health === 'omitted'),
+        unavailable: total === 0,
         failed: live && summary.feeds.every(row => row.health === 'omitted' || row.health === 'failed'),
         lead, gap, x, measurement, distance, kind: data.kind.type,
         set: dds2.color !== 0 && dds2.set > 0 ? dds2.set : acc.set > 0 && acc.set < 400 ? acc.set :
