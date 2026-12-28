@@ -6,7 +6,7 @@ const path = require('path');
 const { createCapture, PER_FEED, STALE_MS, RECORD_MS } = require('../apps/adas_debug/capture');
 const { FEEDS, INSTANCE, packagedFeeds, sample, subscribeFeedGroup } = require('../apps/adas_debug/feeds');
 const { createLog, appDataPermissions, NAME, TMP, MAX_BYTES } = require('../apps/adas_debug/local-log');
-const spec = require('../apps/adas_debug/app.json');
+const spec = require('../apps/adas_debug/dashboard.json');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const { loadConfig, samples } = require('./fixtures');
 const interfaces = new Set(FEEDS.map(f => f.iface)).size;

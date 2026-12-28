@@ -51,6 +51,26 @@ with tempfile.TemporaryDirectory() as tmp:
         for name in ('kit/signals.js', 'glyphs.pack', 'dashboard.js', 'LICENSE', 'NOTICE'):
             assert 'package/javascript/' + name in files
         manifest = json.load(archive.extractfile('package/manifest.json'))
+        assert spec['signals'] == {}
+        ui = 'package/rhmiData/uiDescriptions/ID7/'
+        xml = archive.extractfile(ui + 'application.xml').read()
+        assert b'LT_State_Laptimer' in xml and b'LT_Label_1Graphic_Scalable' in xml
+        assert b'name="Bar"' not in xml
+        for lang in ('ja_JP', 'en_GB'):
+            texts = json.load(archive.extractfile('package/rhmiData/variantGroups/Common/texts/' + lang + '.json'))
+            assert texts['SID_ADAS_DEBUG_MAIN_TITLE'] == 'ADAS BOOT v' + spec['version']
+        assert package['mguAppStartType'] == 'manually'
+        assert package['author'] == 'yu-orz'
+        assert set(manifest['proxies']).isdisjoint(json.loads((app / 'dashboard.json').read_text())['signals'])
+    for scenario in ('blue', 'handle', 'reopen'):
+        preview(output, scenario)
+
+    spec = json.loads((app / 'dashboard.json').read_text())
+    shutil.copyfile(app / 'dashboard.json', tree / app.relative_to(root) / 'app.json')
+    output = tree / build['output'].format(**spec)
+    subprocess.run(command, cwd=tree, env=env, check=True)
+    with tarfile.open(output) as archive:
+        manifest = json.load(archive.extractfile('package/manifest.json'))
         for iface, fields in spec['signals'].items():
             entry = manifest['proxies'][iface]
             assert entry['instances'] == '1' and 'methods' not in entry

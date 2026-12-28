@@ -1,12 +1,23 @@
 # 運転支援モニター（BMW ID7）
 
-2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug`、バージョンは 0.5.1 です。
+2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug` です。**既定の v0.5.2「ADAS Canvas」は停車中の表示確認用です。** 英語タイトルと青一色（#0066FF、1600×520）のみを表示します。ボタン・アプリ固有の信号宣言・購読・走行データ記録はありません。SDK 用の基盤宣言は残ります。
+
+## 最初に確認すること
+
+1. 停車中に起動し、タイトルと青い面が両方出るか、いったん閉じて開き直しても出るかを確認します。下の画像は別ビルドのダッシュボードです。
+2. 静的タイトルは `ADAS BOOT v0.5.2`。アプリ開始後は `ADAS v0.5.2` に続いて START、PNG、HANDLE、GRAPHIC、BLUE SENT と進みます。中間の状態は短時間で切り替わります。BLUE SENT は SDK の画像設定が成功した段階です。青が見えない場合は、タイトルの全文とログを照合します。
+3. `DISPLAY ERROR` の後ろは PNG（画像生成）、FILE（保存）、HANDLE（リソース登録・取得）、GRAPHIC（画像設定）、RELEASE（古い画像の解放）です。応答が4秒を超えてもエラーを出します。START ERROR は初期化失敗、SAFE MODE は連続失敗による保護動作です。タイトル自体も出ない場合は Store の導入結果と `data/adas_debug.log` の starting、entry point、mapped entry、ADAS canvas probe、initialized、entry resources、open entry state、ADAS first frame sent、警告・エラーを確認します。RHMI の作成や画面オープン以前の失敗はタイトルだけでは追えません。
+4. 青い面の確認後に、同じ ID の v0.5.3 ダッシュボード版に更新します。両版は同時にインストールできません。信号宣言はビルド時に固定されるため、画面内の操作で切り替える機能はありません。ローカルでは `python3 tools/dashboard.py` で別途生成します。ブランチ配布で復元する場合は [dashboard.json](apps/adas_debug/dashboard.json) の内容を [app.json](apps/adas_debug/app.json) に反映して配布します。
+
+[公開32本の比較表、kit の差分と変更根拠](docs/canvas-comparison.md)
+
+## ダッシュボード版 v0.5.3
 
 ![模擬信号。自車41 km/h、車間28.5 m、右逸脱、ブレーキ2段の例](docs/dashboard.png)
 
 **画像は模擬通知です。実車での受信・精度は未確認です。** 図は推定を含み、更新の遅れや誤認があります。運転判断には周囲の状況、道路標識、車両の純正表示を使ってください。空欄は安全や車両不在を保証しません。
 
-## 操作と消去
+## ダッシュボードの操作と消去
 
 起動直後に「開始」を押す案内と、開始・停止ボタンが表示されます。「開始」で通知購読とローカル記録を開始し、前回の記録を上書きします。「停止」、画面移動、フォーカス喪失で解除し、手動で再開します。車両信号の取得要求、設定変更、車両制御、診断、メーター・HUDへの描画は行いません。
 
@@ -19,7 +30,7 @@
 
 ## 信号と推定の根拠
 
-[宣言](apps/adas_debug/app.json)と[購読一覧](apps/adas_debug/feeds.js)に完全な名前があります。下記は公開実装で読んでいる項目と当アプリの表示規則です。公開例にも未走行の実装や記録再生用の処理があります。
+[宣言](apps/adas_debug/dashboard.json)と[購読一覧](apps/adas_debug/feeds.js)に完全な名前があります。下記は公開実装で読んでいる項目と当アプリの表示規則です。公開例にも未走行の実装や記録再生用の処理があります。
 
 | 表示 | 受信項目と規則 |
 | --- | --- |
@@ -41,17 +52,13 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 
 1. この変更一式がGitHub上の対象ブランチに反映されていることを確認します。ローカルの未コミット変更はStoreから取得できません。
 2. Storeの **Sources → Add source** で `yu-orz/mgu-adas-debug` を追加し、**Branch** で対象ブランチを選択します。
-3. 一覧を更新し、ID7の「運転支援モニター」0.5.1を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
+3. 一覧を更新し、ID7の「ADAS Canvas」0.5.2を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
 
-全信号はインスタンス1です。ACCを含む20信号（18インターフェース）はすべて任意です。宣言は [app.json](apps/adas_debug/app.json) にあります。ビルド時に車載カタログを参照できる場合は信号を絞り込みます。カタログがない場合は20信号がマニフェストに残ります。宣言と実車での許可・配信は個別に確認してください。
+ダッシュボード版の全信号はインスタンス1です。ACCを含む20信号（18インターフェース）はすべて任意です。宣言は [dashboard.json](apps/adas_debug/dashboard.json) にあります。ビルド時に車載カタログを参照できる場合は信号を絞り込みます。カタログがない場合は20信号がマニフェストに残ります。宣言と実車での許可・配信は個別に確認してください。
 
-## 起動時の切り分け
+ダッシュボード版では送信成功時に `ADAS v0.5.3 DASH SENT` と表示します。「対象の信号がありません」ならビルド後の対象は0件で、開始を押しても前回ログは消えません。「すべての信号の購読に失敗」なら、宣言はありますが購読できていません。ログの `ADAS declared feeds` に対象数が出ます。
 
-- 「対象の信号がありません」ならビルド後の対象は0件で、開始を押しても前回ログは消えません。「すべての信号の購読に失敗」なら、宣言はありますが購読できていません。
-- タイトルの `ADAS START ERROR` は初期化失敗、`ADAS DISPLAY ERROR` は描画失敗またはRHMI応答遅延、`ADAS SAFE MODE` は起動失敗が続いたための保護動作です。画像や字形が使えなくても読めるよう英数字で表示します。
-- 起動しない場合はStoreのビルド・インストール結果を確認します。画面が空の場合は `data/adas_debug.log` の該当時刻の `starting`、`entry point`、`mapped entry`、`ADAS declared feeds`、`ADAS first frame sent` と警告・エラーを確認します。初回送信成功は実画面への表示を保証しません。SDKがRHMIを作成できない場合はタイトルにも表示できません。
-
-## 実車確認
+## ダッシュボードの実車確認
 
 ### 1. 停車中（Pレンジ）
 
@@ -79,11 +86,12 @@ Python 3.12とNode.jsを使い、リポジトリ直下で実行します。SDK�
 node test/capture.test.js
 python3 test/store.py
 python3 vendor/mgu-kit/tools/build.py --omit-sdk adas_debug
-node test/native-wire.js dist/adas_debug
-node test/preview.js
+python3 tools/dashboard.py
+node test/native-wire.js dist/dashboard/dist/adas_debug
+node test/preview.js dist/dashboard/dist/adas_debug
 ```
 
-Store向け出力は `dist/adas_debug@0.5.1.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。起動直後の画像は `dist/adas_debug/preview/idle.png`、受信例は `dist/adas_debug/preview/received.png` です。
+Store向け出力は `dist/adas_debug@0.5.2.tgz` と `dist/dashboard/dist/adas_debug@0.5.3.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。起動直後の画像は `dist/dashboard/dist/adas_debug/preview/idle.png`、受信例は `dist/dashboard/dist/adas_debug/preview/received.png` です。
 
 文字を追加するときはPillowとNoto Sans CJK JP Boldを用意し、`python3 tools/assets.py` で字形とアイコンを再生成します。通常のビルドには不要です。
 

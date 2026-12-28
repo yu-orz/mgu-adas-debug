@@ -21,6 +21,7 @@ for (const name of ['BTN_START', 'BTN_STOP', 'MAIN_GFX']) {
     assert(description.includes(name));
     buttons[name] = new EventEmitter();
 }
+buttons.MAIN_TITLE = { setValue() {} };
 const images = [], models = [], held = new Set();
 buttons.MAIN_GFX.setValue = (row, cell, file, type) => {
     assert.deepStrictEqual([row, cell, type], [0, 'Graphic', 'Asset']);
@@ -69,7 +70,7 @@ async function expect(name, predicate) {
 
 (async () => {
     let app;
-    kit.run = impl => { app = impl.start({ ui, signals, dataDir, log }); };
+    kit.run = impl => { app = impl.start({ spec: kit.loadSpec(), ui, signals, dataDir, log }); };
     require(path.join(runtime, 'app'));
     try {
         ui._setFocus('MAIN', false);

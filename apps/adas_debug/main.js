@@ -6,7 +6,7 @@ const path = require('path');
 
 // Native title remains usable even if PNGs or the Japanese glyph pack fail.
 function title(ctx, text) {
-    Promise.resolve().then(() => ctx.ui.text('MAIN_TITLE', text))
+    Promise.resolve().then(() => ctx.ui.text('MAIN_TITLE', 'ADAS v' + ctx.spec.version + ' ' + text))
         .catch(e => ctx.log.warn('RHMI title failed: ' + e));
 }
 
@@ -18,17 +18,27 @@ function showError(ctx, message) {
 }
 
 mgu.run({
-    safeMode(ctx) { showError(ctx, 'ADAS SAFE MODE - CHECK LOG'); },
+    safeMode(ctx) { showError(ctx, 'SAFE MODE - CHECK LOG'); },
     start(ctx) {
-        try { return start(ctx); }
-        catch (e) {
-            showError(ctx, 'ADAS START ERROR - CHECK LOG');
+        title(ctx, 'START');
+        try {
+            if (ctx.spec.config && ctx.spec.config.dashboard) return startDashboard(ctx);
+            ctx.log.info('ADAS canvas probe v' + ctx.spec.version);
+            const display = createDisplay(ctx);
+            ctx.ui.onVisible((name, visible) => {
+                if (name === 'MAIN' && visible) display(true);
+            });
+            display(true);
+            const timer = setInterval(() => display(false), 5000);
+            return { stop() { clearInterval(timer); } };
+        } catch (e) {
+            showError(ctx, 'START ERROR - CHECK LOG');
             throw e; // Preserve the runtime's crash-loop protection.
         }
     },
 });
 
-function start(ctx) {
+function startDashboard(ctx) {
     const { createCapture } = require('./capture');
     const { createLog } = require('./local-log');
     const { packagedFeeds, subscribeFeedGroup } = require('./feeds');
@@ -67,7 +77,7 @@ function start(ctx) {
 function prepareResources(dir) {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir);
     for (const name of fs.readdirSync(dir)) {
-        if (/^adas_[a-z0-9]+_[0-3]\.png$/.test(name)) {
+        if (/^adas_[a-z0-9]+_[0-3]\.png(\.tmp)?$/.test(name)) {
             try { fs.unlinkSync(path.join(dir, name)); } catch (e) { /* previous run */ }
         }
     }
@@ -79,11 +89,13 @@ function createDisplay(ctx, capture) {
     const dir = path.resolve(__dirname, '../../rhmiData/resources');
     const prefix = 'adas_' + Date.now().toString(36) + '_';
     const held = [];
+    let lastPush = 0, blue;
     let busy = false, last = '', sequence = 0, redraw = false, failed = false;
+    let stage;
     function report(e, forced) {
         if (!failed || forced) {
-            ctx.log.warn('RHMI frame failed: ' + e);
-            title(ctx, 'ADAS DISPLAY ERROR - CHECK LOG');
+            ctx.log.warn('RHMI frame failed at ' + stage + ': ' + e);
+            title(ctx, 'DISPLAY ERROR ' + stage);
         }
         failed = true;
     }
@@ -96,21 +108,38 @@ function createDisplay(ctx, capture) {
         let watchdog;
         try {
             if (!forced && !ui.isVisible('MAIN')) return;
+            stage = 'PNG';
             const { canvas } = require('./canvas');
-            const { interpret, draw } = require('./dashboard');
-            const model = interpret(capture.summary());
-            const key = JSON.stringify(model);
-            if (!forced && key === last && !failed) return;
+            const dashboard = capture && require('./dashboard');
+            const model = capture && dashboard.interpret(capture.summary());
+            const key = capture ? JSON.stringify(model) : 'blue';
+            if (!forced && key === last && !failed && Date.now() - lastPush < 5000) return;
+            const announce = forced || failed || !sequence;
+            if (announce) title(ctx, 'PNG');
+            let png = blue;
+            if (!png) {
+                const cv = canvas(1600, 520);
+                if (capture) dashboard.draw(cv, model);
+                else cv.rect(0, 0, 1600, 520, 0x0066ff);
+                png = cv.png();
+                if (!capture) blue = png;
+            }
+            stage = 'FILE';
             if (!sequence) prepareResources(dir);
-            const cv = canvas(1600, 520);
-            draw(cv, model);
             const file = path.join(dir, prefix + (sequence % 4) + '.png');
-            fs.writeFileSync(file, cv.png());
+            fs.writeFileSync(file + '.tmp', png);
+            fs.renameSync(file + '.tmp', file);
+            stage = 'HANDLE';
+            if (announce) title(ctx, stage);
             const bundle = ui.rhmi.getResourceBundle();
             watchdog = setTimeout(() => report('RHMI pending after 4 s', forced), 4000);
             await bundle.createResourceHandles([file]);
             try {
-                await ui.comp('MAIN_GFX').setValue(0, 'Graphic', bundle.getResourceHandle(file), 'Asset');
+                const handle = bundle.getResourceHandle(file);
+                if (handle == null) throw new Error('missing resource handle');
+                stage = 'GRAPHIC';
+                if (announce) title(ctx, stage);
+                await ui.comp('MAIN_GFX').setValue(0, 'Graphic', handle, 'Asset');
             } catch (e) {
                 report(e, forced);
                 await bundle.destroyResourceHandles([file]);
@@ -120,14 +149,17 @@ function createDisplay(ctx, capture) {
             sequence++;
             held.push(file);
             last = key;
+            lastPush = Date.now();
+            stage = 'RELEASE';
             if (held.length > 2) await bundle.destroyResourceHandles([held.shift()]);
-            if (failed) title(ctx, ctx.spec.screens[0].title);
+            if (announce || failed) title(ctx, capture ? 'DASH SENT' : 'BLUE SENT');
             failed = false;
         } catch (e) {
             report(e, forced);
         } finally {
             clearTimeout(watchdog);
             busy = false;
+            if (redraw && ui.isVisible('MAIN')) display(true);
         }
     };
 }

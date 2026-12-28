@@ -703,7 +703,7 @@ async function runInner(impl, SPEC, DATA_DIR, OnlineApp, log, setSafeBoot, setCt
                 ? m.then(() => (mapped[uuid] === targetName ? null : ui.rhmi.mapEntryState(uuid, targetState).then(() => { mapped[uuid] = targetName; })))
                 : ui.rhmi.mapEntryState(uuid, targetState).then(() => { mapped[uuid] = targetName; });
         opening = mapStep
-            .then(() => (targetState && targetState.updateResources && !tracked.some(s => s.name === targetName && s.kind === 'canvas') ? targetState.updateResources().catch(() => {}) : null))
+            .then(() => (targetState && targetState.updateResources ? targetState.updateResources().catch(e => log.warn('entry resources: ' + e)) : null))
             .then(() => ui.rhmi.openEntryState(uuid))
             .then(() => ui._setVisible(targetName, true))
             .catch((e) => {

@@ -1,7 +1,7 @@
 'use strict';
 
 // Run the Store package via Node's package.json lookup and the real kit.run.
-// Only the vehicle SDK is substituted. No synthetic visibility or focus events.
+// Substitute the vehicle SDK, including an entry during OnlineApp.start().
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -16,10 +16,20 @@ const state = require(path.join(rhmi, 'uiDescriptions/ID7/uiDescription.json')).
 const controls = { MAIN: new EventEmitter() };
 for (const c of Object.values(state.components)) controls[c.name] = new EventEmitter();
 const frames = [], titles = [], handles = new Set();
+const probe = ['blue', 'handle', 'reopen'].includes(scenario);
+const version = require(path.join(source, 'package.json')).version;
+let updates = 0;
+controls.MAIN.updateResources = async () => {
+    assert(initialized && updates === opened);
+    updates++;
+};
 let rejectGraphic = scenario === 'graphic';
 let opened = 0, mapped, initialized = false;
 const bundle = {
-    createResourceHandles([file]) { handles.add(file); },
+    createResourceHandles([file]) {
+        if (scenario === 'handle') throw new Error('handle unavailable');
+        handles.add(file);
+    },
     destroyResourceHandles([file]) { handles.delete(file); },
     getResourceHandle(file) { return file; },
 };
@@ -38,7 +48,7 @@ class OnlineApp extends EventEmitter {
             getByName: name => controls[name],
             getResourceBundle: () => bundle,
             async mapEntryState(id, screen) { assert.strictEqual(screen, controls.MAIN); mapped = id; },
-            async openEntryState(id) { assert.strictEqual(id, mapped); opened++; },
+            async openEntryState(id) { assert.strictEqual(id, mapped); assert.strictEqual(updates, opened + 1); opened++; },
         });
         this.emit('entryPointExecute', uuid, 'ENTRY_POINT', 'ADAS');
     }
@@ -64,9 +74,42 @@ async function waitFor(test) {
     if (scenario === 'glyphs') fs.renameSync(glyphs, glyphs + '.bak');
     if (scenario === 'safe') fs.writeFileSync(path.join(data, 'safeboot.json'), '{"fails":2}');
     if (scenario === 'startup') fs.writeFileSync(path.join(source, 'manifest.json'), '{');
+    if (probe) {
+        for (const file of ['glyphs.pack', 'dashboard.js', 'feeds.js', 'capture.js', 'local-log.js']) {
+            fs.renameSync(path.join(source, 'javascript', file), path.join(stage, file));
+        }
+    }
     require(source);
     await waitFor(() => initialized && opened);
     assert.strictEqual(mapped, uuid);
+    assert(titles.every(t => t.startsWith('ADAS v' + version + ' ')));
+    if (probe) {
+        assert.deepStrictEqual(Object.keys(controls).sort(), ['MAIN', 'MAIN_GFX', 'MAIN_TITLE']);
+        assert(titles.includes('ADAS v' + version + ' START'));
+        if (scenario === 'handle') {
+            await waitFor(() => titles.some(t => t.endsWith('DISPLAY ERROR HANDLE')));
+            assert.strictEqual(frames.length, 0);
+            return;
+        }
+        await waitFor(() => frames.some(f => f.opened) && titles.some(t => t.endsWith('BLUE SENT')));
+        assert.strictEqual(frames[0].opened, 0);
+        const png = frames[frames.length - 1].png;
+        assert.strictEqual(png.readUInt32BE(16), 1600);
+        assert.strictEqual(png.readUInt32BE(20), 520);
+        assert.strictEqual(png[25], 6);
+        const row = Buffer.alloc(6401);
+        row.fill(Buffer.from([0, 102, 255, 255]), 1);
+        const pixels = require('zlib').inflateSync(png.slice(41, 41 + png.readUInt32BE(33)));
+        assert(pixels.equals(Buffer.concat(Array(520).fill(row))));
+        if (scenario === 'reopen') {
+            const count = frames.length;
+            controls.MAIN.emit('visible', {visible: false});
+            controls.MAIN.emit('visible', {visible: true});
+            await waitFor(() => frames.length > count && handles.size === 2);
+        }
+        assert(!fs.existsSync(path.join(data, 'adas-capture.json')));
+        return;
+    }
     if (scenario === 'safe' || scenario === 'startup') {
         await waitFor(() => titles.some(t => t.includes(scenario === 'safe' ? 'SAFE MODE' : 'START ERROR')));
         return;
@@ -77,7 +120,7 @@ async function waitFor(test) {
             assert.strictEqual(handles.size, 0);
             rejectGraphic = false;
         } else fs.renameSync(glyphs + '.bak', glyphs);
-        await waitFor(() => titles.includes('運転支援モニター（推定表示）'));
+        await waitFor(() => titles.includes('ADAS v' + version + ' DASH SENT'));
     }
     await waitFor(() => frames.some(f => f.opened));
     if (scenario === 'full') assert.strictEqual(frames[0].opened, 0);
