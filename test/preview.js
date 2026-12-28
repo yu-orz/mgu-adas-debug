@@ -72,8 +72,11 @@ async function expect(name, predicate) {
     kit.run = impl => { app = impl.start({ ui, signals, dataDir, log }); };
     require(path.join(runtime, 'app'));
     try {
+        ui._setFocus('MAIN', false);
+        await expect('idle', d => d.idle && !d.unavailable);
+        buttons.BTN_START.emit('action');
+        await new Promise(resolve => setImmediate(resolve));
         ui._setVisible('MAIN', true);
-        await expect('idle', d => d.status === '開始待ち');
         assert.strictEqual(opened, 0);
         buttons.BTN_START.emit('action');
         await expect('awaiting', d => d.debug.includes('LCA 待機 0') && d.debug.includes('ACC 待機 0'));
@@ -103,6 +106,12 @@ async function expect(name, predicate) {
         await expect('focus-lost', d => d.status === '停止済み' && d.debug.includes('ACC 停止 0'));
         assert.strictEqual(opened, 2 * new Set(FEEDS.map(f => f.iface)).size);
         assert.strictEqual(closed, opened);
+        ui._setFocus('MAIN', true);
+        signals.proxy = () => Promise.reject(new Error('Unavailable'));
+        buttons.BTN_START.emit('action');
+        await expect('failed', d => d.failed && d.debug.every(line => line.includes('失敗')));
+        buttons.BTN_STOP.emit('action');
+        await expect('after-failure', d => d.status === '停止済み');
         console.log('PASS: packaged ID7 dashboard, resources, log, visibility and focus');
     } finally { app.stop(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

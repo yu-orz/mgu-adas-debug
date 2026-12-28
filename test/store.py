@@ -14,6 +14,20 @@ build = apps['build']
 app, = root.glob(apps['path'])
 spec = json.loads((app / apps['manifest']).read_text())
 assert (app / apps['icon']).stat().st_size < 128 * 1024
+
+
+def preview(output, scenario):
+    stage = output.parent / scenario
+    stage.mkdir()
+    (stage / "data").mkdir(mode=0o700)
+    with tarfile.open(output) as archive:
+        archive.extractall(stage, filter="data")
+    source = stage / "source"
+    (stage / "package").rename(source)
+    shutil.copytree(source / "rhmiData", stage / "rhmiData")
+    subprocess.run(["node", root / "test/store-preview.js", stage, scenario], check=True, timeout=10)
+
+
 with tempfile.TemporaryDirectory() as tmp:
     tree = Path(tmp)
     shutil.copytree(app, tree / app.relative_to(root))
@@ -32,7 +46,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not any('oap-sdk' in f or 'ID8' in f for f in files)
         package = json.load(archive.extractfile('package/package.json'))
         assert package['mguHmi'] == ['ID7'] and package['name'] == spec['id']
-        assert 'package/' + package['main'] in files
+        assert archive.extractfile('package/' + package['main']).read() == (app / 'main.js').read_bytes()
+        assert package['version'] == spec['version']
         for name in ('kit/signals.js', 'glyphs.pack', 'dashboard.js', 'LICENSE', 'NOTICE'):
             assert 'package/javascript/' + name in files
         manifest = json.load(archive.extractfile('package/manifest.json'))
@@ -41,17 +56,22 @@ with tempfile.TemporaryDirectory() as tmp:
             assert entry['instances'] == '1' and 'methods' not in entry
             assert entry.get('broadcasts') == fields.get('_broadcasts')
             assert entry.get('attributes', {}) == {k: 's' for k in fields if not k.startswith('_')}
-    acc, = [i for i, fields in spec["signals"].items() if "_optional" not in fields]
-    catalog = {"interfaces": {acc: {"fields": {"functionalLibraryData": {"notifier": {"id": 1}}}}},
-               "instanceIDs": {acc: {"1": 1}}}
-    catalog_file = tree / "catalog.json"
-    catalog_file.write_text(json.dumps(catalog))
-    subprocess.run(command, cwd=tree, env=env, check=True, stdout=subprocess.PIPE)
-    with tarfile.open(output) as archive:
-        fitted = json.load(archive.extractfile("package/manifest.json"))
-        assert set(fitted["proxies"]).intersection(spec["signals"]) == {acc}
-    catalog["instanceIDs"][acc] = {"2": 2}
-    catalog_file.write_text(json.dumps(catalog))
-    failed = subprocess.run(command, cwd=tree, env=env, stderr=subprocess.PIPE)
-    assert failed.returncode and b"Missing required instance" in failed.stderr
+    for scenario in ("full", "glyphs", "graphic", "startup", "safe"):
+        preview(output, scenario)
+    assert all(fields.get("_optional") for fields in spec["signals"].values())
+    acc = "de.bmw.infotainment.displaydataserver.DisplayDataServer"
+    speed = "de.bmw.infotainment.vehicle.Vehicle2"
+    catalog = {"interfaces": {
+        acc: {"fields": {"functionalLibraryData": {"notifier": {"id": 1}}}},
+        speed: {"fields": {"statusCarSpeed2": {"notifier": {"id": 2}}}}},
+        "instanceIDs": {acc: {"2": 2}, speed: {"1": 1}}}
+    for scenario, expected in (("no-acc", {speed}), ("empty", set())):
+        (tree / "catalog.json").write_text(json.dumps(catalog))
+        subprocess.run(command, cwd=tree, env=env, check=True, stdout=subprocess.PIPE)
+        with tarfile.open(output) as archive:
+            fitted = json.load(archive.extractfile("package/manifest.json"))
+            assert set(fitted["proxies"]).intersection(spec["signals"]) == expected
+        preview(output, scenario)
+        if scenario == "no-acc":
+            del catalog["interfaces"][speed]["fields"]["statusCarSpeed2"]["notifier"]
 print('PASS: Store branch tree, ID7 package and notification declarations, SDK omitted')

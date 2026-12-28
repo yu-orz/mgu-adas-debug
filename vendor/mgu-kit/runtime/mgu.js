@@ -574,6 +574,13 @@ async function runInner(impl, SPEC, DATA_DIR, OnlineApp, log, setSafeBoot, setCt
         setTimeout(() => process.exit(0), 200);
     });
 
+    // An entry can arrive during SDK startup, before the RHMI state is mapped.
+    let pendingEntry;
+    let executeEntry = uuid => { pendingEntry = uuid; };
+    app.on('entryPointExecute', (uuid, reason, name) => {
+        log.info('entry point ' + name + ' (' + reason + ')');
+        executeEntry(uuid);
+    });
     await app.start();
     active();
 
@@ -713,11 +720,6 @@ async function runInner(impl, SPEC, DATA_DIR, OnlineApp, log, setSafeBoot, setCt
         return opening;
     };
 
-    app.on('entryPointExecute', (uuid, reason, name) => {
-        log.info('entry point ' + name + ' (' + reason + ')');
-        openEntry(uuid);
-    });
-
     const step = (what, p, ms) => {
         let timer;
         return Promise.race([
@@ -746,10 +748,13 @@ async function runInner(impl, SPEC, DATA_DIR, OnlineApp, log, setSafeBoot, setCt
         startedOk();
     }
 
+    if (boot.safe && impl && impl.safeMode) impl.safeMode(ctx);
     await app.initialized();
     log.info('initialized (start reason ' + app.startReason + ', ' + upMs() + ' ms)');
+    executeEntry = uuid => openEntry(uuid, 6);
     const lastEntry = app.getLastExecutedEntryPointUuid && app.getLastExecutedEntryPointUuid();
-    if (lastEntry && ['ENTRY_POINT', 'BOOKMARK', 'LUM'].indexOf(String(app.startReason)) >= 0) {
+    if (pendingEntry) executeEntry(pendingEntry);
+    else if (lastEntry && ['ENTRY_POINT', 'BOOKMARK', 'LUM'].indexOf(String(app.startReason)) >= 0) {
         openEntry(lastEntry, 6);
     }
     process.on('unhandledRejection', (e) => log.error('unhandled', e));

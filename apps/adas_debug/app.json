@@ -2,7 +2,7 @@
   "id": "adas_debug",
   "title": "運転支援モニター",
   "description": "車線・周辺車両、車速、ACC、標識とブレーキの推定表示（読み取り専用）",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "vendor": "custom",
   "license": "UNLICENSED",
   "loggingId": "OAJ3",
@@ -12,6 +12,7 @@
   "signals": {
     "de.bmw.infotainment.displaydataserver.DisplayDataServer": {
       "_instances": "1",
+      "_optional": "ACC",
       "functionalLibraryData": "s"
     },
     "de.bmw.dass.TrafficSignRecognition": {"_instances":"1","_optional":"speed-limit sign","_broadcasts":["TrafficSignRecognition"]},

@@ -1,6 +1,6 @@
 # 運転支援モニター（BMW ID7）
 
-2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug`、バージョンは 0.5.0 です。
+2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug`、バージョンは 0.5.1 です。
 
 ![模擬信号。自車41 km/h、車間28.5 m、右逸脱、ブレーキ2段の例](docs/dashboard.png)
 
@@ -8,7 +8,7 @@
 
 ## 操作と消去
 
-「開始」で通知購読とローカル記録を開始します。「停止」、画面移動、フォーカス喪失で解除し、手動で再開します。車両信号の取得要求、設定変更、車両制御、診断、メーター・HUDへの描画は行いません。
+起動直後に「開始」を押す案内と、開始・停止ボタンが表示されます。「開始」で通知購読とローカル記録を開始し、前回の記録を上書きします。「停止」、画面移動、フォーカス喪失で解除し、手動で再開します。車両信号の取得要求、設定変更、車両制御、診断、メーター・HUDへの描画は行いません。
 
 下段は信号別の状態と通知回数です。「対象外」はビルド後の宣言なし、「失敗」は購読設定やスキーマの確認失敗、「待機」は初回通知待ち、「通知のみ」は読める項目なしです。「解除未確認・再開不可」が出た場合は試験を中止してください。
 
@@ -41,9 +41,15 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 
 1. この変更一式がGitHub上の対象ブランチに反映されていることを確認します。ローカルの未コミット変更はStoreから取得できません。
 2. Storeの **Sources → Add source** で `yu-orz/mgu-adas-debug` を追加し、**Branch** で対象ブランチを選択します。
-3. 一覧を更新し、ID7の「運転支援モニター」0.5.0を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
+3. 一覧を更新し、ID7の「運転支援モニター」0.5.1を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
 
-全信号はインスタンス1です。ACCの `DisplayDataServer.functionalLibraryData` 通知が必須で、他の信号は任意です。宣言は [app.json](apps/adas_debug/app.json) にあります。ビルド時に車載カタログを参照できる場合は任意信号を絞り込みます。宣言と実車での許可・配信は個別に確認してください。
+全信号はインスタンス1です。ACCを含む20信号（18インターフェース）はすべて任意です。宣言は [app.json](apps/adas_debug/app.json) にあります。ビルド時に車載カタログを参照できる場合は信号を絞り込みます。カタログがない場合は20信号がマニフェストに残ります。宣言と実車での許可・配信は個別に確認してください。
+
+## 起動時の切り分け
+
+- 「対象の信号がありません」ならビルド後の対象は0件で、開始を押しても前回ログは消えません。「すべての信号の購読に失敗」なら、宣言はありますが購読できていません。
+- タイトルの `ADAS START ERROR` は初期化失敗、`ADAS DISPLAY ERROR` は描画失敗またはRHMI応答遅延、`ADAS SAFE MODE` は起動失敗が続いたための保護動作です。画像や字形が使えなくても読めるよう英数字で表示します。
+- 起動しない場合はStoreのビルド・インストール結果を確認します。画面が空の場合は `data/adas_debug.log` の該当時刻の `starting`、`entry point`、`mapped entry`、`ADAS declared feeds`、`ADAS first frame sent` と警告・エラーを確認します。初回送信成功は実画面への表示を保証しません。SDKがRHMIを作成できない場合はタイトルにも表示できません。
 
 ## 実車確認
 
@@ -67,7 +73,7 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 
 ## オフライン検証
 
-Python 3.12とNode.jsを使い、リポジトリ直下で実行します。SDKや実車は不要です。
+Python 3.12とNode.jsを使い、リポジトリ直下で実行します。SDKや実車は不要です。`test/store.py` はStore用tgzを展開し、模擬SDKで `package.json` のエントリーから同梱ランタイムとアプリを起動します。
 
 ```sh
 node test/capture.test.js
@@ -77,7 +83,7 @@ node test/native-wire.js dist/adas_debug
 node test/preview.js
 ```
 
-Store向け出力は `dist/adas_debug@0.5.0.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。画面例は `dist/adas_debug/preview/received.png` です。
+Store向け出力は `dist/adas_debug@0.5.1.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。起動直後の画像は `dist/adas_debug/preview/idle.png`、受信例は `dist/adas_debug/preview/received.png` です。
 
 文字を追加するときはPillowとNoto Sans CJK JP Boldを用意し、`python3 tools/assets.py` で字形とアイコンを再生成します。通常のビルドには不要です。
 
@@ -85,7 +91,7 @@ Store向け出力は `dist/adas_debug@0.5.0.tgz` です。SDK非同梱のため�
 
 信号選定の参考にした公開例は [G01のACC報告][acc]、[Zeigerのフィールド][zeiger-code]、[車間信号][gap-code]、[標識の換算例][sign]、[操舵・ヨー][motion]、[ADV][adv-code] です。対象車での動作を保証するものではありません。
 
-同梱した [mgu-kit](https://github.com/chyiz/mgu-kit) はブレーキインジケータ経由のMIT版を基に、ID7キャンバス、通知購読、初期化失敗時の解除、必須信号の確認を変更しました。[ライセンス](apps/adas_debug/LICENSE)と[字形の通知](apps/adas_debug/NOTICE)をパッケージに含めます。
+同梱した [mgu-kit](https://github.com/chyiz/mgu-kit) はブレーキインジケータ経由のMIT版を基に、ID7キャンバス、通知購読、初期化失敗時の解除、必須信号の確認、起動中の呼び出し処理、セーフモード表示を変更しました。[ライセンス](apps/adas_debug/LICENSE)と[字形の通知](apps/adas_debug/NOTICE)をパッケージに含めます。
 
 [acc]: https://github.com/robertnisipeanu/idrive-apps/issues/142
 [sign]: https://github.com/jsbaughman/apps/blob/2f0fd43556c35e1785f57a532cc84cbd74fc985a/shared/limit_sign.js

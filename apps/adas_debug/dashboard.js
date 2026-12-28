@@ -11,10 +11,9 @@ const errors = { log: 'ログ保存失敗', close: '解除未確認・再開不�
 function interpret(summary) {
     const live = summary.phase === 'running';
     const data = {};
-    let status = errors[summary.error] || phases[summary.phase];
+    const status = errors[summary.error] || phases[summary.phase];
     const debug = FEEDS.map(({ id, label }, i) => {
         const row = summary.feeds[i];
-        if (id === 'acc' && row.health === 'omitted') status = 'ACC宣言なし';
         const ok = live && !row.stale && row.health !== 'failed' && row.health !== 'omitted';
         data[id] = ok && row.latest || {};
         let detail = live ? '待機' : '停止';
@@ -50,6 +49,9 @@ function interpret(summary) {
     const speed = cls > 0 && cls <= 30 && cls !== 29 && wd === 1 && (unit === 0 || unit === 1) ? cls * 5 : null;
     return {
         status,
+        idle: summary.phase === 'idle',
+        unavailable: summary.feeds.every(row => row.health === 'omitted'),
+        failed: live && summary.feeds.every(row => row.health === 'omitted' || row.health === 'failed'),
         lead, gap, x, measurement, distance, kind: data.kind.type,
         set: dds2.color !== 0 && dds2.set > 0 ? dds2.set : acc.set > 0 && acc.set < 400 ? acc.set :
             adv.set > 0 && adv.state !== 0 ? adv.set : undefined,
@@ -71,6 +73,19 @@ function draw(cv, d) {
         center(str, x, y, Math.min(size, Math.floor(width / units)), color);
     };
     rect(0, 0, 1600, 520, bg);
+    if (d.idle || d.failed) {
+        rect(80, 48, 1440, 424, panel);
+        center('運転支援モニター', 800, 155, 58, cyan);
+        if (d.unavailable || d.failed) {
+            center(d.unavailable ? '対象の信号がありません' : 'すべての信号の購読に失敗', 800, 295, 72, amber);
+            center(d.unavailable ? '車載カタログと信号宣言を確認してください' :
+                '「停止」を押してから再度「開始」を押してください', 800, 397, 39);
+        } else {
+            center('「開始」を押してください', 800, 295, 82);
+            center('信号の購読と記録を開始し、前回の記録を上書きします', 800, 397, 39, muted);
+        }
+        return;
+    }
     rect(16, 12, 408, 382, panel);
     rect(1176, 12, 408, 382, panel);
     center('自車速度', 122, 53, 26, muted);

@@ -6,6 +6,15 @@ const data = zlib.inflateSync(require('fs').readFileSync(require('path').join(__
 const start = data.indexOf(10) + 1;
 const metrics = JSON.parse(data.toString('utf8', 0, start));
 
+// A valid compressed stream can still contain a truncated mask table.
+for (const char of Object.keys(metrics).concat(['?', '開', '始'])) {
+    const glyph = metrics[char];
+    if (!Array.isArray(glyph) || !Number.isInteger(glyph[0]) || glyph[0] < 0 ||
+        !Number.isInteger(glyph[1]) || glyph[1] <= 0 || start + glyph[0] + 80 * glyph[1] > data.length) {
+        throw new Error('Invalid glyphs.pack');
+    }
+}
+
 function chunk(type, payload) {
     const out = Buffer.alloc(12 + payload.length);
     out.writeUInt32BE(payload.length, 0);
