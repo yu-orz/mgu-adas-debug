@@ -1,16 +1,27 @@
 'use strict';
 
 // robertnisipeanu/idrive-apps native/cluster-render/PROTOCOL.md v1.
-// ID7 map only. Let stock content, ADV and turn guidance keep priority.
-const layer = {
-    op: 'layer', ref: 1, target: 'map', kind: 'image', class: 'overlay',
-    x: 256, y: 374, w: 84, h: 26, exclusive: 0, contend: 0, guide_hold: 0, yield: 1,
-};
+const map = { target: 'map', x: 256, y: 374, w: 84, h: 26 };
 
-function badge(distance) {
-    const cv = require('./canvas').canvas(layer.w, layer.h);
-    cv.rect(2, 1, 80, 24, 0x071322);
-    cv.text(Number(distance.toFixed(1)) + ' m', 42, 20, 19, 0x58deff, true);
+function placement(target, targets) {
+    if (typeof targets !== 'string') return null;
+    const entries = targets.split(',');
+    if (target === 'map') return entries.includes('map:1088x480') ? map : null;
+    const size = /^hud:([1-9]\d*)x([1-9]\d*)$/.exec(entries.find(t => t.startsWith('hud:')));
+    if (!size) return null;
+    const width = Number(size[1]), height = Number(size[2]);
+    const w = 120, h = 36;
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < w || height < h) return null;
+    // Keep the upper HUD clear and leave a small margin at the bottom.
+    return { target, x: Math.floor((width - w) / 2), y: Math.max(0, height - h - 12), w, h };
+}
+
+function badge(distance, layer = map) {
+    const { w, h, target } = layer;
+    const cv = require('./canvas').canvas(w, h);
+    cv.rect(2, 1, w - 4, h - 2, 0x071322);
+    const hud = target === 'hud';
+    cv.text(Number(distance.toFixed(1)) + ' m', w / 2, hud ? 28 : 20, hud ? 26 : 19, 0x58deff, true);
     return cv;
 }
 
@@ -23,11 +34,13 @@ function message(type, body) {
 const json = obj => message('J', Buffer.from(JSON.stringify(obj)));
 
 function createCluster(connect = () => require('net').createConnection('/dev/shm/cluster-render/render.sock')) {
-    let socket, ready, nextTry = 0, sequence = 0;
+    let socket, target, layer, last, blocked, nextTry = 0, sequence = 0;
     function close() {
-        if (socket) socket.destroy(); // protocol drops all refs on disconnect
+        const s = socket;
         socket = null;
-        ready = false;
+        layer = last = null;
+        blocked = false;
+        if (s) s.destroy(); // protocol drops all refs on disconnect
     }
 
     function open() {
@@ -41,6 +54,7 @@ function createCluster(connect = () => require('net').createConnection('/dev/shm
         s.on('error', fail);
         s.on('close', fail);
         s.setTimeout(2500, fail);
+        s.on('drain', () => { if (socket === s) blocked = false; });
         s.on('data', chunk => {
             if (socket !== s) return;
             try {
@@ -53,26 +67,40 @@ function createCluster(connect = () => require('net').createConnection('/dev/shm
                     bytes = bytes.slice(size + 4);
                     if (ev.ev === 'error' || ev.ev === 'quarantine') return fail();
                     if (ev.ev !== 'hello') continue;
-                    if (ev.proto !== 1 || ev.backend !== 'id7' ||
-                        !String(ev.targets).split(',').includes('map:1088x480')) return fail();
+                    if (layer || ev.proto !== 1 || ev.backend !== 'id7') return fail();
+                    const box = placement(target, ev.targets);
+                    if (!box) return fail();
+                    s.setTimeout(0); // An unchanged distance can stay idle indefinitely.
+                    layer = Object.assign({
+                        op: 'layer', ref: 1, kind: 'image', class: 'overlay',
+                        exclusive: 0, contend: 0, guide_hold: 0, yield: 1,
+                    }, box);
                     s.write(json(layer));
-                    ready = true;
                 }
             } catch (e) { fail(); }
         });
         s.write(json({ op: 'hello', proto: 1, app: 'adas_debug' }));
     }
 
-    return function update(distance) {
+    return function update(distance, requested) {
+        if (requested !== target) {
+            close();
+            target = requested;
+            nextTry = 0;
+        }
+        if (target !== 'map' && target !== 'hud') return;
         if (!Number.isFinite(distance) || distance <= 0 || distance >= 256) return close();
         if (Date.now() < nextTry) return;
         try {
             if (!socket) open();
-            if (!ready) return;
+            const value = Number(distance.toFixed(1));
+            if (!layer || blocked || value === last) return;
             const header = Buffer.alloc(14); // ref, uint64 frame id, zero rectangles (full RGBA)
             header.writeUInt32LE(layer.ref, 0);
             header.writeUInt32LE(++sequence, 4);
-            if (!socket.write(message('F', Buffer.concat([header, badge(distance).pixels()])))) close();
+            // A HUD frame can exceed the stream high-water mark.
+            blocked = !socket.write(message('F', Buffer.concat([header, badge(value, layer).pixels()])));
+            last = value;
         } catch (e) {
             close();
             nextTry = Date.now() + 5000;

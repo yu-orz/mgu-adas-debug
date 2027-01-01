@@ -144,9 +144,12 @@ async function waitFor(test) {
             await waitFor(() => controls.DESTINATION.Text === '送信先未設定');
             controls.BTN_SEND.emit('action');
             await waitFor(() => controls.RESULT.Text && controls.RESULT.Text.includes('adas-capture.json'));
-            assert.strictEqual(controls.SET_CLUSTERGAP.eParam_RowSelected, false);
-            controls.SET_CLUSTERGAP.emit('action');
-            await waitFor(() => controls.SET_CLUSTERGAP.eParam_RowSelected === true);
+            assert.strictEqual(controls.BTN_GAP.Text, '先行車距離　オフ');
+            for (const [target, label] of [['map', 'メーター（map）'], ['hud', 'HUD'], ['off', 'オフ']]) {
+                controls.BTN_GAP.emit('action');
+                await waitFor(() => controls.BTN_GAP.Text === '先行車距離　' + label);
+                assert.strictEqual(JSON.parse(fs.readFileSync(path.join(data, 'settings.json'))).clusterGap, target);
+            }
             controls.BTN_URL.emit('action');
             await waitFor(() => controls.DRAFT.Text === 'https://');
             controls.CHAR_0.emit('action');
@@ -155,7 +158,7 @@ async function waitFor(test) {
             await waitFor(() => controls.DESTINATION.Text === 'https://a');
             const prefs = JSON.parse(fs.readFileSync(path.join(data, 'settings.json')));
             assert.strictEqual(prefs.uploadUrl, 'https://a');
-            assert.strictEqual(prefs.clusterGap, true);
+            assert.strictEqual(prefs.clusterGap, 'off');
         }
     }
     assert.strictEqual(opened, 1);

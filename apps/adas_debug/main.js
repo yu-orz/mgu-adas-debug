@@ -56,10 +56,12 @@ function startDashboard(ctx) {
         }, undefined, feeds);
     const cluster = require('./cluster').createCluster();
     const stop = () => { cluster(null); capture.stop(); };
-    require('./settings').wireSettings(ctx, stop, () => snapshot);
+    const { wireSettings, gapTarget } = require('./settings');
+    wireSettings(ctx, stop, () => snapshot);
     const meter = setInterval(() => {
-        if (!ctx.settings || ctx.settings.get('clusterGap') !== true || !eligible()) return cluster(null);
-        cluster(require('./dashboard').interpret(capture.summary()).distance);
+        const target = gapTarget(ctx.settings && ctx.settings.get('clusterGap'));
+        if (target === 'off' || !eligible()) return cluster(null);
+        cluster(require('./dashboard').interpret(capture.summary()).distance, target);
     }, 250);
     const display = createDisplay(ctx, capture);
     ui.onVisible((name, visible) => {

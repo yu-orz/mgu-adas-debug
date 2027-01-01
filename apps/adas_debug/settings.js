@@ -27,15 +27,30 @@ function post(url, body) {
     });
 }
 
+// Match legacy booleans strictly. Kit aliases coerce keys to strings.
+function gapTarget(value) {
+    if (value === true || value === 'map') return 'map';
+    return value === 'hud' ? 'hud' : 'off';
+}
+
 function wireSettings(ctx, stop, snapshot, send = post) {
     const { ui, settings } = ctx;
     const result = msg => ui.text('RESULT', msg);
     const current = () => settings.get('uploadUrl');
     const destination = () => ui.text('DESTINATION', current() ?
         (endpoint(current()) ? current() : 'URL が無効です') : '送信先未設定');
+    const labels = { off: 'オフ', map: 'メーター（map）', hud: 'HUD' };
+    const gap = () => gapTarget(settings.get('clusterGap'));
+    const showGap = () => ui.text('BTN_GAP', '先行車距離　' + labels[gap()]);
+    ui.onClick('BTN_GAP', () => {
+        const next = { off: 'map', map: 'hud', hud: 'off' };
+        settings.set('clusterGap', next[gap()], 'user');
+        return showGap();
+    });
     let busy = false;
     ui.onClick('BTN_SETTINGS', async () => {
         stop();
+        await showGap();
         await destination();
         return ui.open('SETTINGS');
     });
@@ -85,4 +100,4 @@ function wireSettings(ctx, stop, snapshot, send = post) {
     });
 }
 
-module.exports = { wireSettings, endpoint, post };
+module.exports = { wireSettings, endpoint, post, gapTarget };

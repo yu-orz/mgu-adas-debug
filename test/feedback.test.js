@@ -3,7 +3,7 @@
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const https = require('https');
-const { endpoint, wireSettings } = require('../apps/adas_debug/settings');
+const { endpoint, wireSettings, gapTarget } = require('../apps/adas_debug/settings');
 const { createCluster, badge } = require('../apps/adas_debug/cluster');
 const { createCapture } = require('../apps/adas_debug/capture');
 const { FEEDS, subscribeFeedGroup } = require('../apps/adas_debug/feeds');
@@ -88,42 +88,98 @@ async function upload() {
 }
 
 function cluster() {
-    const frames = [];
-    let closed = false;
-    const socket = Object.assign(new EventEmitter(), {
-        setTimeout() {}, destroy() { closed = true; },
-        write(buf) {
-            assert.strictEqual(buf.readUInt32LE(0), buf.length - 4);
-            frames.push(buf[4] === 74 ? JSON.parse(buf.toString('utf8', 5)) : buf);
-            return true;
-        },
+    assert.strictEqual(gapTarget(true), 'map');
+    assert.strictEqual(gapTarget('map'), 'map');
+    assert.strictEqual(gapTarget('hud'), 'hud');
+    for (const value of [false, undefined, null, 'off', 'panel', 'true', 1, ['map'], {}])
+        assert.strictEqual(gapTarget(value), 'off');
+
+    const sockets = [];
+    const update = createCluster(() => {
+        const s = Object.assign(new EventEmitter(), {
+            frames: [],
+            setTimeout(ms) { this.timeout = ms; },
+            destroy() { this.closed = true; this.emit('close'); },
+            write(buf) {
+                assert.strictEqual(buf.readUInt32LE(0), buf.length - 4);
+                this.frames.push(buf[4] === 74 ? JSON.parse(buf.toString('utf8', 5)) : buf);
+                return buf.length < 16384;
+            },
+        });
+        sockets.push(s);
+        return s;
     });
-    const update = createCluster(() => socket);
-    update(null);
-    assert.strictEqual(frames.length, 0);
-    update(28.5);
-    assert.strictEqual(frames[0].op, 'hello');
-    const hello = Buffer.from('0000J' + JSON.stringify({ ev: 'hello', backend: 'id7', proto: 1, targets: 'map:1088x480,panel:1920x720' }));
-    hello.writeUInt32LE(hello.length - 4, 0);
-    socket.emit('data', hello.slice(0, 3));
-    socket.emit('data', hello.slice(3));
-    const layer = frames[1];
-    assert.deepStrictEqual([layer.target, layer.class, layer.contend, layer.exclusive, layer.guide_hold, layer.yield],
-        ['map', 'overlay', 0, 0, 0, 1]);
-    assert(layer.x >= 220 && layer.x + layer.w < 368 && layer.y + layer.h <= 406);
-    update(28.5);
-    assert.strictEqual(frames[2][4], 70);
-    assert(frames[2].slice(19).equals(badge(28.5).pixels()));
-    update(null);
-    assert(closed);
-    createCluster(() => { throw Error('missing'); })(12);
-    createCluster(() => socket)(12);
-    socket.emit('error', Error('missing'));
+    function hello(target, targets) {
+        const count = sockets.length;
+        update(28.5, target);
+        assert.strictEqual(sockets.length, count + 1);
+        const s = sockets[count];
+        assert.strictEqual(s.frames[0].op, 'hello');
+        const packet = Buffer.from('0000J' + JSON.stringify({ ev: 'hello', backend: 'id7', proto: 1, targets }));
+        packet.writeUInt32LE(packet.length - 4, 0);
+        s.emit('data', packet.slice(0, 3));
+        s.emit('data', packet.slice(3));
+        return s;
+    }
+    function check(s, target) {
+        const layer = s.frames[1];
+        assert.strictEqual(s.timeout, 0);
+        assert.deepStrictEqual([layer.target, layer.class, layer.contend, layer.exclusive, layer.guide_hold, layer.yield],
+            [target, 'overlay', 0, 0, 0, 1]);
+        update(28.5, target);
+        assert.strictEqual(s.frames[2][4], 70);
+        assert.strictEqual(s.frames[2].length, 19 + layer.w * layer.h * 4);
+        assert(!s.closed);
+        s.emit('drain');
+        update(28.54, target);
+        assert.strictEqual(s.frames.length, 3);
+        update(28.6, target);
+        assert.strictEqual(s.frames.length, 4);
+        assert(!s.frames[2].slice(19).equals(s.frames[3].slice(19)));
+        return layer;
+    }
+    update(null, 'map');
+    update(28.5, 'off');
+    assert.strictEqual(sockets.length, 0);
+    const targets = 'map:1088x480,panel:1920x720';
+    let previous = hello('map', targets);
+    const map = check(previous, 'map');
+    assert.deepStrictEqual([map.x, map.y, map.w, map.h], [256, 374, 84, 26]);
+    assert(previous.frames[2].slice(19).equals(badge(28.5).pixels()));
+    update(28.5, 'map');
+    for (const [w, h] of [[800, 480], [480, 240], [123, 37]]) {
+        const s = hello('hud', targets + ',hud:' + w + 'x' + h);
+        assert(previous.closed);
+        const layer = check(s, 'hud');
+        assert(layer.x >= 0 && layer.y >= 0 && layer.x + layer.w <= w && layer.y + layer.h <= h);
+        assert.deepStrictEqual([layer.w, layer.h], [120, 36]);
+        s.emit('drain');
+        update(28.5, 'hud');
+        if (w !== 123) {
+            update(null, 'hud');
+            assert(s.closed);
+        }
+        previous = s;
+    }
+    const again = hello('map', targets);
+    assert(previous.closed);
+    check(again, 'map');
+    update(28.6, 'off');
+    assert(again.closed);
+    for (const bad of [targets, 'hud:800x', 'hud:0x240', 'hud:80x20', null]) {
+        const s = hello('hud', bad);
+        update(28.5, 'hud');
+        assert(s.closed);
+        assert.strictEqual(s.frames.length, 1);
+        update(null);
+    }
+    createCluster(() => { throw Error('missing'); })(12, 'map');
+    hello('map', targets).emit('error', Error('missing'));
 }
 
 (async () => {
     await diagnostics();
     await upload();
     cluster();
-    console.log('PASS: raw diagnostics, HTTPS opt-in and retry, map protocol and disconnect');
+    console.log('PASS: raw diagnostics, HTTPS opt-in and retry, gap migration, map/HUD frames and disconnect');
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -2,7 +2,7 @@
   "id": "adas_debug",
   "title": "運転支援モニター",
   "description": "車線・周辺車両、車速、ACC、標識とブレーキの推定表示（読み取り専用）",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "vendor": "yu-orz",
   "license": "UNLICENSED",
   "loggingId": "OAJ3",
@@ -42,7 +42,7 @@
     {
       "name": "SETTINGS", "kind": "menu", "title": "設定（停車中に操作）",
       "settings": [
-        "clusterGap",
+        ["button", "BTN_GAP", "先行車距離　オフ"],
         ["button", "BTN_URL", "送信先 URL を編集"],
         ["text", "DESTINATION", "未設定"],
         ["button", "BTN_SEND", "デバッグログを送信"],
@@ -62,7 +62,7 @@
     }
   ],
   "settings": [
-    {"key":"clusterGap","type":"bool","label":"メーターに先行車距離を表示（map）","default":false},
+    {"key":"clusterGap","type":"string","hidden":true,"default":"off"},
     {"key":"uploadUrl","type":"string","hidden":true,"default":""}
   ]
 }

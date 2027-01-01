@@ -1,17 +1,17 @@
 # 運転支援モニター（BMW ID7）
 
-2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug` です。v0.5.2 で実車表示を確認した描画経路を使い、v0.6.0 では [app.json](apps/adas_debug/app.json) から直接ダッシュボードをビルドします。
+2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug` です。v0.5.2 で実車表示を確認した描画経路を使い、v0.7.0 では [app.json](apps/adas_debug/app.json) から直接ダッシュボードをビルドします。
 
 ## 起動とタイトル
 
-1. 静的タイトルは `ADAS BOOT v0.6.0` です。開始案内の送信後に `ADAS v0.6.0 READY` と表示します。画面を開き直したときに再描画し、表示中は内容が変わらなくても約5秒ごとに再送します。
+1. 静的タイトルは `ADAS BOOT v0.7.0` です。開始案内の送信後に `ADAS v0.7.0 READY` と表示します。画面を開き直したときに再描画し、表示中は内容が変わらなくても約5秒ごとに再送します。
 2. 「開始」で `RUNNING 12/20` のように購読設定の成功数と対象数を表示します。通知の受信数は画面下段で確認します。設定中も一時的に 0 件と表示されます。全件失敗時は画面の案内に従って「停止」し、`STOPPED` を確認してから再度「開始」を押します。
 3. 日本語描画に失敗すると、以降は英語の簡易表示に切り替わります。開始案内、速度・ブレーキ・車間などの主要値、失敗時の案内を表示します。ボタンは車載側の日本語表示のままです。切り替え時は `data/adas_debug.log` に `ADAS switching to English display` を記録します。
 4. `DISPLAY ERROR` の後ろは PNG（画像生成）、FILE（保存）、HANDLE（リソース登録・取得）、GRAPHIC（画像設定）、RELEASE（古い画像の解放）です。応答が4秒を超えてもエラーを出します。START ERROR は初期化失敗、SAFE MODE は連続失敗による保護動作です。タイトル自体も出ない場合は Store の導入結果と `data/adas_debug.log` の starting、entry point、mapped entry、ADAS declared feeds、initialized、entry resources、open entry state、ADAS first frame sent、警告・エラーを確認します。RHMI の作成や画面オープン以前の失敗はタイトルだけでは追えません。
 
 [公開32本の比較表、kit の差分と変更根拠](docs/canvas-comparison.md)
 
-## ダッシュボード版 v0.6.0
+## ダッシュボード版 v0.7.0
 
 ![模擬信号。自車41 km/h、車間28.5 m、右逸脱、ブレーキ2段の例](docs/dashboard.png)
 
@@ -21,7 +21,7 @@
 
 ## ダッシュボードの操作と消去
 
-起動直後に「開始」を押す案内と、開始・停止・設定ボタンが表示されます。「開始」で通知購読とローカル記録を開始し、前回の記録を上書きします。「停止」、画面移動、フォーカス喪失で解除し、手動で再開します。車両信号の取得要求、車両設定変更、車両制御、診断、HUDへの描画は行いません。
+起動直後に「開始」を押す案内と、開始・停止・設定ボタンが表示されます。「開始」で通知購読とローカル記録を開始し、前回の記録を上書きします。「停止」、画面移動、フォーカス喪失で解除し、手動で再開します。車両信号の取得要求、車両設定変更、車両制御、診断要求は行いません。
 
 下段は信号別の状態と通知回数です。「対象外」はビルド後の宣言なし、「失敗」は購読設定の失敗、「待機」は初回通知待ち、「通知のみ」は読める項目なしです。「解除未確認・再開不可」が出た場合は試験を中止してください。
 
@@ -54,7 +54,7 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 
 1. この変更一式がGitHub上の対象ブランチに反映されていることを確認します。ローカルの未コミット変更はStoreから取得できません。
 2. Storeの **Sources → Add source** で `yu-orz/mgu-adas-debug` を追加し、**Branch** で対象ブランチを選択します。
-3. 一覧を更新し、ID7の「運転支援モニター」0.6.0を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
+3. 一覧を更新し、ID7の「運転支援モニター」0.7.0を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
 
 ダッシュボード版の全信号はインスタンス1です。ACCを含む20信号（18インターフェース）はすべて任意です。宣言は [app.json](apps/adas_debug/app.json) にあります。ビルド時に車載カタログを参照できる場合は信号を絞り込みます。カタログがない場合は20信号がマニフェストに残ります。宣言と実車での許可・配信は個別に確認してください。
 
@@ -82,20 +82,41 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 - 通常走行で自然に ACC が減速した場合だけ同乗者が時刻を控え、手動制動時と別に記録します。比較用に同じ構造内の `statusUnitRunDSC`、`qualifierFunctionABS`（[Cluster+][dsc]）、`qualifierFunctionASC`、`qualifierFunctionFDR`（[Live Data][live]）も数値が届けば残します。これらは自動制動の判定には使いません。緊急制動を誘発しないでください。
 - `health`、`received`、`schemaMismatch`、`lostAtMs`、`raw` の順に、購読失敗・未通知・型違い・サービス喪失・値の不変を切り分けます。短い履歴のため、比較したい操作ごとに保存・送信してください。
 
-## メーターの車間表示（初期値オフ）
+## 先行車距離の表示（メーター／HUD、初期値オフ）
 
 ![メーター用の模擬画像 28.5 m](docs/cluster.png)
 
-1. 停車中に「設定」→「メーターに先行車距離を表示（map）」をオンにし、戻って「開始」します。設定画面に入ると購読が止まります。表示には ID7 用 cluster-render の稼働が必要です。未導入・接続失敗・非対応の応答ではセンター画面だけを使えます。
-2. 先行車を検出したときセンター画面と同じ推定距離（m、小数1桁まで）が表示されるか、地図・案内・右メディア列・シフト・警告が残るかを同乗者が確認します。対象消失、値の失効、「停止」、画面移動で距離が消えることを確認します。干渉があれば停止し、設定をオフにしてください。
-3. [cluster-render の調停仕様][renderer]と[プロトコル][protocol]に従い、1088×480 の `map` に `class=overlay, exclusive=0, contend=0, guide_hold=0, yield=1` で描画します。右メディア列を消す `panel` は使いません。[Cluster+ の配置][placement]と兄弟アプリの左下枠（264,406）を参考に、中央経路と速度欄を避けて左上座標 (256,374)、84×26 px としました。約250 msごとに更新し、不要時は接続を閉じレイヤーを解放します。
-4. 純正地図がスロットを占有中は待機するため、距離が出ない場合があります。Assisted Driving View 中は標準設定で map が退避し、終了後も通常は約1.5秒待ちます。ACC オンと退避は同義ではありません。renderer の版・設定や他の重畳アプリによる差があり、すべての表示との共存は実車未確認です。
+停車中に「設定」を開き、「先行車距離」ボタンを押します。ボタンには現在の選択が表示され、押すたびに「オフ」→「メーター（map）」→「HUD」→「オフ」の順で切り替わります。設定画面に入ると購読が止まるので、戻って「開始」を押します。
+
+- **オフ** はセンター画面だけに表示します。
+- **メーター（map）** は中央の地図領域を使います。純正地図が使用中は待機し、Assisted Driving View（ADV、`0x111`）中は退避します。標準設定では ADV 終了の約1.5秒後に復帰します。ACC オンと ADV 表示は同義ではありません。
+- **HUD** はメーターの地図領域を使いたくない場合の選択肢です。HUD 装備車でのみ使えます。純正ポップアップやリスト（標準 HUD では `0x321`／`0x322`）の表示中は退避します。
+
+追加表示には ID7 用 cluster-render が必要です。未導入、接続失敗、選択先が非対応、HUD の解像度が不明またはバッジが収まらない場合はセンター画面だけを使います。HUD が使えなくてもメーターへは切り替えません。`data/settings.json` の `clusterGap` は `off`（初期値）／`map`／`hud` です。旧設定の真偽値は `true` を `map`、`false` を `off` として読み込むため、再設定は不要です。未設定・不正値はオフになります。
+
+### 純正表示との関係
+
+[cluster-render の調停仕様（Arbitration）][renderer]によると、ID7 の表示先は中央の `map`（`0x100`、1088×480）、全面の `panel`（`0x203`、1920×720）、`hud`（`0x323`／`0x373`）の3つです。`panel` は表示中に純正メディア欄（`0x200`）が退避するため使いません。
+
+1スロットに表示できるコンテンツは1つです。バッジの周囲を透明にしても、そのスロットの純正表示は置き換わります。**純正右欄を残したまま距離を重ねられるスロットは確認できていません。** 別のブレーキ表示アプリでも、表示時に右の情報欄が消えたという実車報告があります。レイアウト変更アプリの bimmer-lab「cluster_themes」や NamelsMissing「custom_cluster」は純正情報を自前で描き直しています。本アプリには右欄の再描画機能がなく、完全な共存はできません。
+
+[プロトコル][protocol]に従い、両方とも `class=overlay, exclusive=0, contend=0, guide_hold=0, yield=1` を指定します。メーターは[Cluster+ の配置][placement]を参考に中央経路と速度欄を避け、従来の左上座標 (256,374)、84×26 px、文字19 px を維持しています。HUD は上部と中央をなるべく空けるため、接続時の `hello` で受け取った解像度に合わせて下部中央に配置します。800×480、480×240 とも下端から12 px 空け、120×36 px、文字26 px で描画します。
+
+約250 msごとにセンター画面と同じ推定距離（m、小数1桁まで）を確認し、接続後の初回と表示値が変わったときに画像を送ります。距離の消失・失効、停止、画面移動、オフ、表示先の変更時には接続を閉じてレイヤーを解放します。
+
+### 実車での確認手順
+
+**本バージョンのメーター／HUD 表示は実車未確認です。** 車両や renderer の版・設定によって表示や復帰のタイミングが異なる場合があります。
+
+1. 停車中に HUD 装備の有無を確認し、表示先を設定して「開始」します。走行中の確認は同乗者が行います。
+2. 先行車検出時に距離がセンター画面と一致するか、右欄・地図・案内・速度・警告などに干渉しないかを確認します。HUD では純正ポップアップやリスト、メーターでは ADV の表示中に退避し、終了後に復帰するかを確認します。
+3. 対象消失、値の失効、「停止」、画面移動で距離が消えるかを確認します。干渉があれば安全な場所に停車して「停止」を押し、設定をオフにしてください。
 
 ## デバッグログの保存と送信
 
 1. 「開始」で `data/adas-capture.json` を新規作成し、約2秒ごとと停止時に一時ファイルから置換します。保存エラーで購読を止めます。前回の記録は次の開始で上書きされます。
 2. 停車して「停止」→「設定」→「デバッグログを送信」を押します。URL 未設定ならローカル保存場所と再送方法を表示します。自動送信はありません。
-3. 送信先が決まったら「送信先 URL を編集」で「文字切替」と文字ボタンを使って HTTPS のホスト・任意のポート・パスを入力し「保存」します。「クリア」→「保存」で解除できます。設定は `data/settings.json` の `uploadUrl`（初期値は空文字）と `clusterGap`（初期値は false）です。URL は128文字以内で、ユーザー情報、クエリ、フラグメントは使えません。設定履歴にも残るためパスに秘密情報を入れないでください。
+3. 送信先が決まったら「送信先 URL を編集」で「文字切替」と文字ボタンを使って HTTPS のホスト・任意のポート・パスを入力し「保存」します。「クリア」→「保存」で解除できます。送信先は `data/settings.json` の `uploadUrl`（初期値は空文字）に保存します。URL は128文字以内で、ユーザー情報、クエリ、フラグメントは使えません。設定履歴にも残るためパスに秘密情報を入れないでください。
 4. 信頼できる送信先を確認し「デバッグログを送信」を1回押します。証明書を検証し、HTTP 2xx で完了、リダイレクトには追従しません。10秒でタイムアウトします。失敗時は同じボタンで再送できます。送信対象は今回のアプリ起動中に最後に保存できた JSON のみです。再起動後は残ったファイルを手動で回収してください。送信ボタンはディスク上の任意のファイルを読み戻しません。
 
 ### 送信ペイロード
@@ -139,7 +160,7 @@ node test/native-wire.js dist/adas_debug
 node test/preview.js dist/adas_debug
 ```
 
-Store向け出力は `dist/adas_debug@0.6.0.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。起動直後の画像は `dist/adas_debug/preview/idle.png`、受信例は `dist/adas_debug/preview/received.png`、メーター用は `dist/adas_debug/preview/cluster.png` です。
+Store向け出力は `dist/adas_debug@0.7.0.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。起動直後の画像は `dist/adas_debug/preview/idle.png`、受信例は `dist/adas_debug/preview/received.png`、メーター用は `dist/adas_debug/preview/cluster.png` です。
 
 文字を追加するときはPillowとNoto Sans CJK JP Boldを用意し、`python3 tools/assets.py` で字形とアイコンを再生成します。通常のビルドには不要です。
 
@@ -168,6 +189,6 @@ Store向け出力は `dist/adas_debug@0.6.0.tgz` です。SDK非同梱のため�
 [dsc-note]: https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/signals.js#L4672-L4676
 [live]: https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/live_data/signals.js
 [brake-test]: https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/brake_test/main.js
-[renderer]: https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/README.md#L132-L188
+[renderer]: https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/README.md#arbitration
 [protocol]: https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/PROTOCOL.md#L106-L116
 [placement]: https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/overlay_renderer.js#L171-L229
