@@ -141,6 +141,12 @@ async function waitFor(test) {
         assert.strictEqual(dataLog.sources.filter(s => s.health === 'failed' && !s.received).length, total);
         if (scenario === 'full') {
             controls.BTN_SETTINGS.emit('action');
+            await waitFor(() => controls.DESTINATION.Text === 'https://mgu-debug.p-yamasoft.jp/ingest/adas/REPLACE_WITH_TOKEN');
+            controls.BTN_URL.emit('action');
+            await waitFor(() => controls.DRAFT.Text === 'https://mgu-debug.p-yamasoft.jp/ingest/adas/REPLACE_WITH_TOKEN');
+            controls.CLEAR_URL.emit('action');
+            await waitFor(() => controls.DRAFT.Text === 'https://');
+            controls.SAVE_URL.emit('action');
             await waitFor(() => controls.DESTINATION.Text === '送信先未設定');
             controls.BTN_SEND.emit('action');
             await waitFor(() => controls.RESULT.Text && controls.RESULT.Text.includes('adas-capture.json'));

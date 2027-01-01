@@ -45,6 +45,11 @@ async function diagnostics() {
 async function upload() {
     for (const url of ['', 'http://a', 'https://u:p@a', 'https://a/?q=1', 'https://a/#x', 'https://a:65536'])
         assert.strictEqual(endpoint(url), null);
+    const spec = require('../apps/adas_debug/app.json');
+    const preset = spec.settings.find(s => s.key === 'uploadUrl').default;
+    assert.strictEqual(preset, 'https://mgu-debug.p-yamasoft.jp/ingest/adas/REPLACE_WITH_TOKEN');
+    assert.strictEqual(endpoint(preset).hostname, 'mgu-debug.p-yamasoft.jp');
+    assert.strictEqual(endpoint(preset).pathname, '/ingest/adas/REPLACE_WITH_TOKEN');
     const actions = {}, messages = {};
     const ui = {
         onClick(name, fn) { actions[name] = fn; },

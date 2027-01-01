@@ -63,6 +63,6 @@
   ],
   "settings": [
     {"key":"clusterGap","type":"bool","label":"メーターに先行車距離を表示（map）","default":false},
-    {"key":"uploadUrl","type":"string","hidden":true,"default":""}
+    {"key":"uploadUrl","type":"string","hidden":true,"default":"https://mgu-debug.p-yamasoft.jp/ingest/adas/REPLACE_WITH_TOKEN","reset":"0.6.0-debug-log-upload"}
   ]
 }
