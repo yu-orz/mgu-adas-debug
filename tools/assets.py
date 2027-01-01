@@ -28,4 +28,7 @@ for y, w in [(44, 36), (166, 60)]:
     draw.rectangle((128-w+14, y+7, 128+w-14, y+w//2), '#081727')
 for y in (104, 125):
     draw.rectangle((98, y, 158, y+8), '#50dcff')
-tile.save(app / 'icon.png')
+# The builder copies the entire tile. Leave a quiet margin inside the 256 px slot.
+icon = Image.new('RGB', tile.size, '#081727')
+icon.paste(tile.resize((176, 176), Image.Resampling.LANCZOS), (40, 40))
+icon.save(app / 'icon.png')

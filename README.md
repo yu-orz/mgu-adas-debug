@@ -1,27 +1,29 @@
 # 運転支援モニター（BMW ID7）
 
-2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug` です。v0.5.2 で実車表示を確認した描画経路を使い、v0.5.3 では [app.json](apps/adas_debug/app.json) から直接ダッシュボードをビルドします。
+2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug` です。v0.5.2 で実車表示を確認した描画経路を使い、v0.6.0 では [app.json](apps/adas_debug/app.json) から直接ダッシュボードをビルドします。
 
 ## 起動とタイトル
 
-1. 静的タイトルは `ADAS BOOT v0.5.3` です。開始案内の送信後に `ADAS v0.5.3 READY` と表示します。画面を開き直したときに再描画し、表示中は内容が変わらなくても約5秒ごとに再送します。
+1. 静的タイトルは `ADAS BOOT v0.6.0` です。開始案内の送信後に `ADAS v0.6.0 READY` と表示します。画面を開き直したときに再描画し、表示中は内容が変わらなくても約5秒ごとに再送します。
 2. 「開始」で `RUNNING 12/20` のように購読設定の成功数と対象数を表示します。通知の受信数は画面下段で確認します。設定中も一時的に 0 件と表示されます。全件失敗時は画面の案内に従って「停止」し、`STOPPED` を確認してから再度「開始」を押します。
 3. 日本語描画に失敗すると、以降は英語の簡易表示に切り替わります。開始案内、速度・ブレーキ・車間などの主要値、失敗時の案内を表示します。ボタンは車載側の日本語表示のままです。切り替え時は `data/adas_debug.log` に `ADAS switching to English display` を記録します。
 4. `DISPLAY ERROR` の後ろは PNG（画像生成）、FILE（保存）、HANDLE（リソース登録・取得）、GRAPHIC（画像設定）、RELEASE（古い画像の解放）です。応答が4秒を超えてもエラーを出します。START ERROR は初期化失敗、SAFE MODE は連続失敗による保護動作です。タイトル自体も出ない場合は Store の導入結果と `data/adas_debug.log` の starting、entry point、mapped entry、ADAS declared feeds、initialized、entry resources、open entry state、ADAS first frame sent、警告・エラーを確認します。RHMI の作成や画面オープン以前の失敗はタイトルだけでは追えません。
 
 [公開32本の比較表、kit の差分と変更根拠](docs/canvas-comparison.md)
 
-## ダッシュボード版 v0.5.3
+## ダッシュボード版 v0.6.0
 
 ![模擬信号。自車41 km/h、車間28.5 m、右逸脱、ブレーキ2段の例](docs/dashboard.png)
 
 **画像は模擬通知です。実車での受信・精度は未確認です。** 図は推定を含み、更新の遅れや誤認があります。運転判断には周囲の状況、道路標識、車両の純正表示を使ってください。空欄は安全や車両不在を保証しません。
 
+[アプリアイコン](apps/adas_debug/icon.png) は256×256 pxのまま、図柄を176×176 pxの範囲に収めました。app.json に iconGlyph はなく、同梱ビルダーは PNG を直接コピーします。ダッシュボードは1600×520を維持し、制限標識の半径を67から50 px、自車幅を104から78 px、先行車幅を76から57 px、隣車幅を72から54 pxに縮小しました。
+
 ## ダッシュボードの操作と消去
 
-起動直後に「開始」を押す案内と、開始・停止ボタンが表示されます。「開始」で通知購読とローカル記録を開始し、前回の記録を上書きします。「停止」、画面移動、フォーカス喪失で解除し、手動で再開します。車両信号の取得要求、設定変更、車両制御、診断、メーター・HUDへの描画は行いません。
+起動直後に「開始」を押す案内と、開始・停止・設定ボタンが表示されます。「開始」で通知購読とローカル記録を開始し、前回の記録を上書きします。「停止」、画面移動、フォーカス喪失で解除し、手動で再開します。車両信号の取得要求、車両設定変更、車両制御、診断、HUDへの描画は行いません。
 
-下段は信号別の状態と通知回数です。「対象外」はビルド後の宣言なし、「失敗」は購読設定やスキーマの確認失敗、「待機」は初回通知待ち、「通知のみ」は読める項目なしです。「解除未確認・再開不可」が出た場合は試験を中止してください。
+下段は信号別の状態と通知回数です。「対象外」はビルド後の宣言なし、「失敗」は購読設定の失敗、「待機」は初回通知待ち、「通知のみ」は読める項目なしです。「解除未確認・再開不可」が出た場合は試験を中止してください。
 
 受信時刻を単調時計で管理し、次の期限に達した値と連動する図を次の描画時（約333 ms間隔）に消します。読み取れない通知も前の値を置き換えます。変化時しか配信されない信号は、値が一定でも消えることがあります。
 
@@ -48,11 +50,11 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 
 ## MGU Storeでの配布
 
-**ブランチからビルドできる構成です。実車のStoreでのインストールと起動は未確認です。** [Storeのブランチ配布仕様](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md#3-repo-tree)に合わせ、ブレーキインジケータと同じ方式で `mgu-repo.json`、アイコン、ビルダーとランタイムを同梱しました。外部のDPFツールキットとcluster-renderは不要です。
+**ブランチからビルドできる構成です。実車のStoreでのインストールと起動は未確認です。** [Storeのブランチ配布仕様](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md#3-repo-tree)に合わせ、ブレーキインジケータと同じ方式で `mgu-repo.json`、アイコン、ビルダーとランタイムを同梱しました。センター画面には外部のDPFツールキットもcluster-renderも不要です。
 
 1. この変更一式がGitHub上の対象ブランチに反映されていることを確認します。ローカルの未コミット変更はStoreから取得できません。
 2. Storeの **Sources → Add source** で `yu-orz/mgu-adas-debug` を追加し、**Branch** で対象ブランチを選択します。
-3. 一覧を更新し、ID7の「運転支援モニター」0.5.3を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
+3. 一覧を更新し、ID7の「運転支援モニター」0.6.0を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
 
 ダッシュボード版の全信号はインスタンス1です。ACCを含む20信号（18インターフェース）はすべて任意です。宣言は [app.json](apps/adas_debug/app.json) にあります。ビルド時に車載カタログを参照できる場合は信号を絞り込みます。カタログがない場合は20信号がマニフェストに残ります。宣言と実車での許可・配信は個別に確認してください。
 
@@ -72,9 +74,55 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 2. 同乗者は先行車の出入りと図の動き、純正ACC表示・設定段数、道路標識と標識値、車速と設定速の単位、gapX÷16とgapの整合、車線の左右と線種、隣車両の割当、支援と警告の生値、標識・信号機の誤認、操舵角とヨーの符号を照合します。試験のために車間を詰めたり、警告を誘発したりしません。
 3. 安全な場所に停車して「停止」し、ログと観察結果を照合します。次の「開始」で前回ログが置き換わります。
 
-## 記録と未確認事項
+## ブレーキ無反応の切り分け
 
-- `data/adas-capture.json` に信号ごとに250 ms以上の間隔で最大16件、合計64 KiB以内を記録します。上限に収まる最新の連続した記録を残します。約2秒ごとと停止時に保存します。通知回数と保存件数は異なります。許可した生値と抽出結果、受信時刻と信号名だけを記録し、車両・物体IDや通知全体は保存しません。保存失敗時は購読を停止します。
+2027-01-01 の報告を受け、[BimmerVision の BLS と相対段][brake]、[Cluster+ の DSC 購読][dsc]、[cauliflowermossgrape の Live Data][live] と [Brake Test][brake-test] を確認しました。Live Data は同じ段信号を Driver braking としており、Brake Test は減速度と速度から停止を測ります。[Cluster+ の G30 での観測][dsc-note]には、通常制動中でも段信号が反応しない例があります。そこで使う油圧の診断要求は本アプリの購読範囲外です。ACC・自動制動を直接示す別の通知は確認できず、減速や周辺物体の灯火から自車ブレーキを推定する処理は追加していません。
+
+- 停車中に「開始」し、ペダルを踏む／戻す操作と「スイッチ」「制動段」の回数・表示を照合し、すぐに「停止」します。ログの `brake.raw.dummy2` と `stage.raw.statusBrakingDriver` を時刻順に比較します。列挙型の name／value 包装にも対応しました。スキーマ不一致時は表示判定を保留し、生値の取得を続けます。
+- 通常走行で自然に ACC が減速した場合だけ同乗者が時刻を控え、手動制動時と別に記録します。比較用に同じ構造内の `statusUnitRunDSC`、`qualifierFunctionABS`（[Cluster+][dsc]）、`qualifierFunctionASC`、`qualifierFunctionFDR`（[Live Data][live]）も数値が届けば残します。これらは自動制動の判定には使いません。緊急制動を誘発しないでください。
+- `health`、`received`、`schemaMismatch`、`lostAtMs`、`raw` の順に、購読失敗・未通知・型違い・サービス喪失・値の不変を切り分けます。短い履歴のため、比較したい操作ごとに保存・送信してください。
+
+## メーターの車間表示（初期値オフ）
+
+![メーター用の模擬画像 28.5 m](docs/cluster.png)
+
+1. 停車中に「設定」→「メーターに先行車距離を表示（map）」をオンにし、戻って「開始」します。設定画面に入ると購読が止まります。表示には ID7 用 cluster-render の稼働が必要です。未導入・接続失敗・非対応の応答ではセンター画面だけを使えます。
+2. 先行車を検出したときセンター画面と同じ推定距離（m、小数1桁まで）が表示されるか、地図・案内・右メディア列・シフト・警告が残るかを同乗者が確認します。対象消失、値の失効、「停止」、画面移動で距離が消えることを確認します。干渉があれば停止し、設定をオフにしてください。
+3. [cluster-render の調停仕様][renderer]と[プロトコル][protocol]に従い、1088×480 の `map` に `class=overlay, exclusive=0, contend=0, guide_hold=0, yield=1` で描画します。右メディア列を消す `panel` は使いません。[Cluster+ の配置][placement]と兄弟アプリの左下枠（264,406）を参考に、中央経路と速度欄を避けて左上座標 (256,374)、84×26 px としました。約250 msごとに更新し、不要時は接続を閉じレイヤーを解放します。
+4. 純正地図がスロットを占有中は待機するため、距離が出ない場合があります。Assisted Driving View 中は標準設定で map が退避し、終了後も通常は約1.5秒待ちます。ACC オンと退避は同義ではありません。renderer の版・設定や他の重畳アプリによる差があり、すべての表示との共存は実車未確認です。
+
+## デバッグログの保存と送信
+
+1. 「開始」で `data/adas-capture.json` を新規作成し、約2秒ごとと停止時に一時ファイルから置換します。保存エラーで購読を止めます。前回の記録は次の開始で上書きされます。
+2. 停車して「停止」→「設定」→「デバッグログを送信」を押します。URL 未設定ならローカル保存場所と再送方法を表示します。自動送信はありません。
+3. 送信先が決まったら「送信先 URL を編集」で「文字切替」と文字ボタンを使って HTTPS のホスト・任意のポート・パスを入力し「保存」します。「クリア」→「保存」で解除できます。設定は `data/settings.json` の `uploadUrl`（初期値は空文字）と `clusterGap`（初期値は false）です。URL は128文字以内で、ユーザー情報、クエリ、フラグメントは使えません。設定履歴にも残るためパスに秘密情報を入れないでください。
+4. 信頼できる送信先を確認し「デバッグログを送信」を1回押します。証明書を検証し、HTTP 2xx で完了、リダイレクトには追従しません。10秒でタイムアウトします。失敗時は同じボタンで再送できます。送信対象は今回のアプリ起動中に最後に保存できた JSON のみです。再起動後は残ったファイルを手動で回収してください。送信ボタンはディスク上の任意のファイルを読み戻しません。
+
+### 送信ペイロード
+
+HTTPS POST、`Content-Type: application/json`、UTF-8。本文は保存した JSON と同一です。以下は1信号だけに省略した例です。
+
+```json
+{
+  "schema": 2,
+  "sources": [
+    {"id":"brake","health":"awaiting","received":true,"seen":1,"usable":0,"receivedAtMs":1798761600000,"lostAtMs":null,"schemaMismatch":true,"raw":{"dummy2":7}}
+  ],
+  "sourceDefinitions": [
+    {"id":"brake","iface":"de.bmw.powertrain.Powertrain","name":"InformationVehicleDrive","instance":"1"}
+  ],
+  "records": [
+    {"feed":"brake","receivedAtMs":1798761600000,"raw":{"dummy2":7},"values":null}
+  ]
+}
+```
+
+- `sourceDefinitions` と `sources` は全20信号を含みます。health は omitted（対象外）、setup（設定中）、awaiting（購読成功）、failed（失敗）。受信有無は received、通知回数は seen、抽出結果が null 以外の回数は usable。receivedAtMs は最終受信、lostAtMs はブレーキ系の最終サービス喪失の Unix ミリ秒で、未発生は null です。サービス喪失は受信に数えません。
+- raw は [許可した項目](apps/adas_debug/diagnostics.js) の変換前の数値・真偽値・既知の列挙名です。直接値は scalar、同名項目は最大4値、抽出不能は空オブジェクトです。操舵・ヨーの構造体内の候補名は [Live Data][live] を参照しています。VIN、物体ID、GPS位置、設定、認証情報、任意の文字列や通知全体は含めません。時刻と走行状態は含むので送信先での保管に注意してください。
+- records は受信順で、values は表示用の抽出結果（無効なら null または空オブジェクト）です。信号ごとに通常250 ms以上の間隔、最大16件で、ブレーキ系の生値変化は間隔内でも記録します。全体64 KiBに収まる最新の連続した履歴を残し、履歴から落ちた信号も sources に最終生値を保持します。
+
+## 未確認事項
+
 - 対象車の配信有無、値の型、無効コード、単位と倍率、標識クラス、ACCの意味は未確認です。初回通知、スリープ復帰、送信元の再起動、ネイティブ処理の応答停止も要確認です。自動再購読はありません。
 - キャンバス用の日本語字形は同梱しています。実機フォントによってタイトルやボタンの日本語が表示されない可能性があります。ダッシュボードの描画負荷、純正警告との表示優先順位も未確認です。
 
@@ -84,13 +132,14 @@ Python 3.12とNode.jsを使い、リポジトリ直下で実行します。SDK�
 
 ```sh
 node test/capture.test.js
+node test/feedback.test.js
 python3 test/store.py
 python3 vendor/mgu-kit/tools/build.py --omit-sdk adas_debug
 node test/native-wire.js dist/adas_debug
 node test/preview.js dist/adas_debug
 ```
 
-Store向け出力は `dist/adas_debug@0.5.3.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。起動直後の画像は `dist/adas_debug/preview/idle.png`、受信例は `dist/adas_debug/preview/received.png` です。
+Store向け出力は `dist/adas_debug@0.6.0.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。起動直後の画像は `dist/adas_debug/preview/idle.png`、受信例は `dist/adas_debug/preview/received.png`、メーター用は `dist/adas_debug/preview/cluster.png` です。
 
 文字を追加するときはPillowとNoto Sans CJK JP Boldを用意し、`python3 tools/assets.py` で字形とアイコンを再生成します。通常のビルドには不要です。
 
@@ -114,3 +163,11 @@ Store向け出力は `dist/adas_debug@0.5.3.tgz` です。SDK非同梱のため�
 [f40]: https://github.com/zhanyce/mgu-apps-zh/blob/0a02950644fb74d60bb0c3f7ac02d66721ebb59e/sources/projects/alexbxl666--f40-cluster-widgets/apps/f40_widgets/core.js
 [lanes]: https://github.com/Paget96/Paget96-Garage/blob/main/apps/p96_hud/lanemodel.js
 [lights]: https://github.com/alexp50/bmw-apps/blob/main/apps/green_light_alert/controller.js
+
+[dsc]: https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/signals.js#L3212-L3230
+[dsc-note]: https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/signals.js#L4672-L4676
+[live]: https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/live_data/signals.js
+[brake-test]: https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/brake_test/main.js
+[renderer]: https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/README.md#L132-L188
+[protocol]: https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/PROTOCOL.md#L106-L116
+[placement]: https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/overlay_renderer.js#L171-L229

@@ -110,11 +110,14 @@ function subscribeFeedGroup(signals, feeds, receive, status) {
         if (cancelled) return;
         if (feeds[0].brake) {
             const feed = feeds[0];
-            const decoder = brakeDecoder(feed, signals.loadConfig(feed.iface));
+            // Keep raw notifications even if this vehicle has a different schema.
+            let decoder;
+            try { decoder = brakeDecoder(feed, signals.loadConfig(feed.iface)); }
+            catch (e) { decoder = null; }
             return signals.watch(proxy, feed.name,
                 value => { if (!cancelled) receive(feed, value, decoder); },
-                () => { if (!cancelled) receive(feed, null); }
-            ).then(() => { if (!cancelled) status(feed, true); });
+                () => { if (!cancelled) receive(feed, null, decoder, true); }
+            ).then(() => { if (!cancelled) status(feed, true, false, !decoder); });
         }
         return Promise.all(feeds.map((feed) => Promise.resolve().then(() => {
             if (!cancelled) return signals.on(proxy, feed.name, (payload) => { if (!cancelled) receive(feed, payload); });

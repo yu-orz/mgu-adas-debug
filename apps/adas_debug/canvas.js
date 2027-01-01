@@ -83,7 +83,12 @@ function canvas(width, height) {
         return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
             chunk('IDAT', zlib.deflateSync(rgba, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
     }
-    return { text, rect, circle, png };
+    function pixels() {
+        const data = Buffer.alloc(width * height * 4);
+        for (let i = 0; i < height; i++) rgba.copy(data, i * width * 4, i * stride + 1, (i + 1) * stride);
+        return data;
+    }
+    return { text, rect, circle, png, pixels };
 }
 
 module.exports = { canvas };

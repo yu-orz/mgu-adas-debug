@@ -5,6 +5,7 @@ const path = require('path');
 const { FEEDS, INSTANCE } = require('./feeds');
 const { PER_FEED } = require('./capture');
 
+const { safeValue } = require('./diagnostics');
 const NAME = 'adas-capture.json';
 const TMP = '.adas-capture.tmp';
 const MAX_BYTES = 64 * 1024;
@@ -34,7 +35,7 @@ function openTemp(temp) {
 }
 
 function createLog(dir, expected) {
-    return (records) => {
+    return (records, sources) => {
         if (typeof dir !== 'string' || path.resolve(dir) !== expected || fs.realpathSync(dir) !== expected) {
             throw new Error('App data directory unavailable');
         }
@@ -42,16 +43,17 @@ function createLog(dir, expected) {
         if (!appDataPermissions(info, process.geteuid(), process.getegid())) throw new Error('App data directory unavailable');
         if (records.length > FEEDS.length * PER_FEED) throw new Error('Log record limit exceeded');
         const header = JSON.stringify({
-            schema: 1,
+            schema: 2, sources,
             sourceDefinitions: FEEDS.map(({ id, iface, name }) => ({ id, iface, name, instance: INSTANCE })),
         }).slice(0, -1) + ',"records":[';
         // Retain the newest complete records when large object/lane samples fill the file.
         const tail = ']}\n';
         let bytes = Buffer.byteLength(header + tail);
+        if (bytes > MAX_BYTES) throw new Error('Log header limit exceeded');
         const rows = [];
         for (let i = records.length - 1; i >= 0; i--) {
-            const { feed, receivedAtMs, values } = records[i];
-            const row = JSON.stringify({ feed, receivedAtMs, values });
+            const { feed, receivedAtMs, raw, values } = records[i];
+            const row = JSON.stringify({ feed, receivedAtMs, raw, values }, safeValue);
             bytes += Buffer.byteLength(row) + (rows.length ? 1 : 0);
             if (bytes > MAX_BYTES) break;
             rows.push(row);
@@ -70,6 +72,7 @@ function createLog(dir, expected) {
             } finally { fs.closeSync(fd); }
             fs.renameSync(temp, target);
             committed = true;
+            return data;
         } finally {
             if (!committed && created) {
                 try {

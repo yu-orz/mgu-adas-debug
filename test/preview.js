@@ -17,7 +17,10 @@ fs.mkdirSync(dataDir, 0o700);
 fs.mkdirSync(out);
 const description = fs.readFileSync(path.join(stage, 'rhmiData/uiDescription/uiDescription.json'), 'utf8');
 const buttons = {};
-for (const name of ['BTN_START', 'BTN_STOP', 'MAIN_GFX']) {
+for (const state of Object.values(JSON.parse(description).containers)) {
+    for (const control of Object.values(state.components)) buttons[control.name] = new EventEmitter();
+}
+for (const name of ['BTN_START', 'BTN_STOP', 'MAIN_GFX', 'BTN_SETTINGS', 'BTN_SEND', 'SET_CLUSTERGAP']) {
     assert(description.includes(name));
     buttons[name] = new EventEmitter();
 }
@@ -90,7 +93,8 @@ async function expect(name, predicate) {
         emit.get('yaw')(7.8);
         for (const id of Object.keys(samples)) emit.get(id)(samples[id]);
         await expect('received', d => d.speed === 50 && d.state === 'オン' && d.level === 2 && d.assist && d.distance === 28.5);
-        assert(titles.includes('ADAS v0.5.3 RUNNING 20/20'));
+        fs.writeFileSync(path.join(out, 'cluster.png'), require(path.join(runtime, 'cluster')).badge(28.5).png());
+        assert(titles.includes('ADAS v0.6.0 RUNNING 20/20'));
         emit.get('front')({});
         emit.get('gap')(null);
         emit.get('acc')({ activeCruiseControl: { symbolACC: 'LDM_CAR_OFF', bars: 0 } });

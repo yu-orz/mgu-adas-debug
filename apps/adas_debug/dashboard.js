@@ -97,9 +97,9 @@ function draw(cv, d) {
     center(d.velocity === undefined ? '--' : Math.round(d.velocity / 64), 122, 132, 82, white);
     center('km/h  推定', 122, 167, 22, cyan);
     fit('生値 ' + raw(d.velocity), 122, 197, 19, 194, muted);
-    circle(317, 92, 67, d.speed ? red : track);
-    circle(317, 92, 56, d.speed ? white : panel);
-    center(d.speed || '--', 317, 111, 54, d.speed ? bg : muted);
+    circle(317, 92, 50, d.speed ? red : track);
+    circle(317, 92, 42, d.speed ? white : panel);
+    center(d.speed || '--', 317, 106, 40, d.speed ? bg : muted);
     center('制限 ' + (d.speed ? d.unit ? 'mph' : 'km/h' : '--'), 317, 182, 20, white);
     center([d.cls, d.unit, d.wd].map(raw).join('/'), 317, 205, 17, muted);
     rect(42, 220, 355, 2, track);
@@ -121,15 +121,19 @@ function draw(cv, d) {
     center('操舵支援', 1064, 39, 22, muted);
     fit((d.assist ? '作動 ' : '') + raw(d.lsa), 1064, 72, 23, 188, d.assist ? green : white);
     const car = (x, y, w, color, braking) => {
-        rect(x - w, y + 17, w * 2, 30, color);
-        rect(x - w + 8, y + 8, w * 2 - 16, 12, color);
-        rect(x - w + 13, y, w * 2 - 26, 14, color);
-        rect(x - w + 17, y + 5, w * 2 - 34, 12, panel);
-        for (const edge of [x - w + 4, x + w - 19]) {
-            rect(edge, y + 27, 15, 7, braking ? red : bg);
-            rect(edge, y + 47, 15, 5, track);
+        const box = (dx, dy, width, height, fill) => {
+            const scale = n => Math.round(n * 0.75);
+            rect(x + scale(dx), y + scale(dy), scale(width), scale(height), fill);
+        };
+        box(-w, 17, w * 2, 30, color);
+        box(-w + 8, 8, w * 2 - 16, 12, color);
+        box(-w + 13, 0, w * 2 - 26, 14, color);
+        box(-w + 17, 5, w * 2 - 34, 12, panel);
+        for (const edge of [-w + 4, w - 19]) {
+            box(edge, 27, 15, 7, braking ? red : bg);
+            box(edge, 47, 15, 5, track);
         }
-        rect(x - 10, y + 35, 20, 6, panel);
+        box(-10, 35, 20, 6, panel);
     };
     for (const side of ['Left', 'Right']) {
         const left = side === 'Left', dir = left ? -1 : 1;
@@ -150,8 +154,8 @@ function draw(cv, d) {
         if (obj) {
             const y = 253 - Math.round(Math.min(obj.x / 6000, 1) * 108);
             car(x, y, 36, cyan, ['ON', 2, 3].includes(obj.brake));
-            fit('x ' + obj.x + '  y ' + raw(obj.y), x, y + 74, 18, 210, muted);
-            fit('灯 ' + raw(obj.brake), x, y + 96, 16, 180, muted);
+            fit('x ' + obj.x + '  y ' + raw(obj.y), x, y + 62, 18, 210, muted);
+            fit('灯 ' + raw(obj.brake), x, y + 84, 16, 180, muted);
         }
         fit('隣 ' + (lane ? raw(lane.type) + '/' + lane.p : '--') + '  変更 ' + raw(change), x, 383, 18, 221, alert ? orange : muted);
     }
@@ -159,16 +163,16 @@ function draw(cv, d) {
     if (d.distance !== null || (d.lead === '不明' && ego)) {
         const y = 215 - Math.round(Math.min(1, (d.distance === null ? ego.x / 100 : d.distance) / 80) * 83);
         car(800, y, 38, cyan, ego && ['ON', 2, 3].includes(ego.brake));
-        rect(798, y + 56, 4, 288 - y - 56, track);
+        rect(798, y + 44, 4, 288 - y - 44, track);
     }
-    car(800, 296, 52, white, !!d.level);
+    car(800, 302, 52, white, !!d.level);
     const departure = ['なし', '左', '右', '両側'][d.direction] || '';
     fit('逸脱 ' + departure + raw(d.lca.direction) + '   x ' + raw(ego && ego.x) + '  灯 ' + raw(ego && ego.brake), 800, 383, 19, 270, d.direction ? orange : muted);
 
     center('ブレーキ  ' + (d.level === null ? '--' : d.level ? 'オン' : 'オフ'), 1380, 53, 29);
     if (d.level !== null) {
-        circle(1247, 94, 19, d.level ? red : muted);
-        if (!d.level) circle(1247, 94, 14, panel);
+        circle(1247, 94, 14, d.level ? red : muted);
+        if (!d.level) circle(1247, 94, 10, panel);
         if (d.level !== -1) for (let i = 0; i < 3; i++) rect(1290 + i * 84, 80, 74, 28, i < d.level ? red : track);
     }
     fit('生値 ' + raw(d.sw) + ' / ' + raw(d.stage), 1380, 146, 20, 365, muted);

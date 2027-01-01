@@ -23,7 +23,7 @@ function brakeDecoder(feed, config) {
     if (!sw) {
         if (field.t !== 'UInt8' || field.bw !== 6) throw Error('Unexpected brake stage schema');
         return payload => {
-            const raw = member(payload, key);
+            const raw = enumeration(member(payload, key));
             if (!byte(raw) || raw >= 64) return null;
             const level = raw >= 16 && raw < 32 ? [0, 1, 3, 7].indexOf(raw & 7) : -1;
             return { raw, level };
@@ -33,7 +33,7 @@ function brakeDecoder(feed, config) {
     const a = field.e[on], b = field.e[off];
     if (!Number.isInteger(a) || !Number.isInteger(b) || a === b) throw Error('Unknown BLS enum');
     return payload => {
-        const raw = member(payload, key);
+        const raw = enumeration(member(payload, key));
         if (raw === a || raw === on) return { raw, on: true };
         if (raw === b || raw === off) return { raw, on: false };
         return null;
@@ -217,4 +217,4 @@ function decode(id, v) {
     return out;
 }
 
-module.exports = { member, decode, brakeDecoder, directions, lights, signLabels };
+module.exports = { member, walk, decode, brakeDecoder, directions, lights, signLabels };

@@ -154,10 +154,15 @@ async function testMixedAndBounded(dir) {
     const raw = fs.readFileSync(file, 'utf8');
     const data = JSON.parse(raw);
     assert(Buffer.byteLength(raw, 'utf8') <= MAX_BYTES && !raw.includes('TEST_'));
+    assert.strictEqual(data.schema, 2);
+    assert.strictEqual(data.sources.length, FEEDS.length);
+    assert.strictEqual(data.sources.find(s => s.id === 'yaw').received, false);
+    assert.strictEqual(data.sources.find(s => s.id === 'yaw').health, 'failed');
+    assert.strictEqual(data.sources.find(s => s.id === 'brake').raw.dummy2, 7);
     assert.strictEqual(data.records.length, activeFeeds.length * PER_FEED);
     for (const f of activeFeeds) assert.strictEqual(data.records.filter((r) => r.feed === f.id).length, PER_FEED);
     for (const r of data.records) {
-        assert.deepStrictEqual(Object.keys(r), ['feed', 'receivedAtMs', 'values']);
+        assert.deepStrictEqual(Object.keys(r), ['feed', 'receivedAtMs', 'raw', 'values']);
         assert(Number.isSafeInteger(r.receivedAtMs) && r.receivedAtMs > 0);
         assert(!JSON.stringify(r.values).includes('objectID'));
     }
@@ -180,7 +185,7 @@ async function testMixedAndBounded(dir) {
     fs.utimesSync(tmp, old, old);
     save([]);
     assert.strictEqual(fs.existsSync(tmp), false);
-    save(Array.from({ length: 200 }, (_, i) => ({ feed: 'objects', receivedAtMs: i, values: { test: 'x'.repeat(500) } })));
+    save(Array.from({ length: 200 }, (_, i) => ({ feed: 'objects', receivedAtMs: i, values: { test: Array(250).fill(1) } })));
     const bounded = JSON.parse(fs.readFileSync(file, 'utf8')).records;
     assert(fs.statSync(file).size <= MAX_BYTES && bounded.length < 200);
     assert.strictEqual(bounded[bounded.length - 1].receivedAtMs, 199);

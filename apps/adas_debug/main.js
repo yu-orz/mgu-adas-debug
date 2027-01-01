@@ -46,9 +46,21 @@ function startDashboard(ctx) {
         } catch (e) { return false; }
     }
     const expected = path.resolve(__dirname, '..', '..', 'data');
+    const save = createLog(ctx.dataDir, expected);
+    let snapshot = null;
     const capture = createCapture((feeds, receive, status) => subscribeFeedGroup(ctx.signals, feeds, receive, status), eligible,
-        createLog(ctx.dataDir, expected), undefined, feeds);
-    const stop = () => capture.stop();
+        (records, sources) => {
+            // Only send this process's last successfully committed, filtered JSON.
+            snapshot = null;
+            snapshot = save(records, sources);
+        }, undefined, feeds);
+    const cluster = require('./cluster').createCluster();
+    const stop = () => { cluster(null); capture.stop(); };
+    require('./settings').wireSettings(ctx, stop, () => snapshot);
+    const meter = setInterval(() => {
+        if (!ctx.settings || ctx.settings.get('clusterGap') !== true || !eligible()) return cluster(null);
+        cluster(require('./dashboard').interpret(capture.summary()).distance);
+    }, 250);
     const display = createDisplay(ctx, capture);
     ui.onVisible((name, visible) => {
         if (name !== 'MAIN') return;
@@ -63,7 +75,7 @@ function startDashboard(ctx) {
     // Prime the graphic before the first visibility event. Never start recording here.
     display(true);
     const timer = setInterval(() => display(false), 333);
-    return { stop() { clearInterval(timer); stop(); } };
+    return { stop() { clearInterval(timer); clearInterval(meter); stop(); } };
 }
 
 function prepareResources(dir) {

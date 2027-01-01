@@ -2,7 +2,7 @@
   "id": "adas_debug",
   "title": "運転支援モニター",
   "description": "車線・周辺車両、車速、ACC、標識とブレーキの推定表示（読み取り専用）",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "vendor": "yu-orz",
   "license": "UNLICENSED",
   "loggingId": "OAJ3",
@@ -37,8 +37,32 @@
       "name": "MAIN",
       "kind": "canvas",
       "title": "ADAS BOOT", "appendVersion": true,
-      "buttons": [["BTN_START", "開始"], ["BTN_STOP", "停止"]]
+      "buttons": [["BTN_START", "開始"], ["BTN_STOP", "停止"], ["BTN_SETTINGS", "設定"]]
+    },
+    {
+      "name": "SETTINGS", "kind": "menu", "title": "設定（停車中に操作）",
+      "settings": [
+        "clusterGap",
+        ["button", "BTN_URL", "送信先 URL を編集"],
+        ["text", "DESTINATION", "未設定"],
+        ["button", "BTN_SEND", "デバッグログを送信"],
+        ["text3", "RESULT", "送信前に送信先を確認してください"]
+      ]
+    },
+    {
+      "name": "EDITOR", "kind": "menu", "parent": "SETTINGS", "title": "HTTPS 送信先（認証情報は入力不可）",
+      "items": [
+        ["text3", "DRAFT", "https://"],
+        ["button", "SAVE_URL", "保存"],
+        ["button", "DELETE_CHAR", "末尾を削除"],
+        ["button", "CLEAR_URL", "クリア"],
+        ["button", "NEXT_GROUP", "文字切替"],
+        ["button", "CHAR_0", "0"], ["button", "CHAR_1", "1"], ["button", "CHAR_2", "2"], ["button", "CHAR_3", "3"], ["button", "CHAR_4", "4"], ["button", "CHAR_5", "5"], ["button", "CHAR_6", "6"], ["button", "CHAR_7", "7"], ["button", "CHAR_8", "8"], ["button", "CHAR_9", "9"]
+      ]
     }
   ],
-  "settings": []
+  "settings": [
+    {"key":"clusterGap","type":"bool","label":"メーターに先行車距離を表示（map）","default":false},
+    {"key":"uploadUrl","type":"string","hidden":true,"default":""}
+  ]
 }

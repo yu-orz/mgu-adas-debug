@@ -1,0 +1,129 @@
+'use strict';
+
+const assert = require('assert');
+const { EventEmitter } = require('events');
+const https = require('https');
+const { endpoint, wireSettings } = require('../apps/adas_debug/settings');
+const { createCluster, badge } = require('../apps/adas_debug/cluster');
+const { createCapture } = require('../apps/adas_debug/capture');
+const { FEEDS, subscribeFeedGroup } = require('../apps/adas_debug/feeds');
+const { rawSample } = require('../apps/adas_debug/diagnostics');
+
+async function diagnostics() {
+    const feeds = FEEDS.filter(f => ['brake', 'stage', 'front'].includes(f.id));
+    const callbacks = {};
+    const signals = {
+        proxy: async () => ({ shutdown() {} }),
+        loadConfig: () => ({ fields: {} }),
+        async watch(proxy, name, receive, lost) { callbacks[name] = { receive, lost }; },
+        async on() {},
+    };
+    let records, sources;
+    const capture = createCapture((...args) => subscribeFeedGroup(signals, ...args),
+        () => true, (rows, status) => { records = rows; sources = status; }, () => 1, feeds);
+    capture.start();
+    await new Promise(resolve => setImmediate(resolve));
+    callbacks.StabilizationManagement.lost();
+    callbacks.InformationVehicleDrive.receive({ dummy2: { value: 245 }, vin: 'private' });
+    callbacks.InformationVehicleDrive.receive({ dummy2: 7 });
+    capture.stop();
+    const row = id => sources.find(f => f.id === id);
+    assert(row('brake').schemaMismatch && row('brake').received && row('brake').receivedAtMs > 0);
+    assert.strictEqual(row('brake').usable, 0);
+    assert.strictEqual(row('stage').received, false);
+    assert(row('stage').lostAtMs > 0);
+    assert.strictEqual(row('front').health, 'awaiting');
+    assert.strictEqual(row('front').receivedAtMs, null);
+    assert.strictEqual(row('acc').health, 'omitted');
+    assert.deepStrictEqual(records.map(r => r.raw), [{ dummy2: 245 }, { dummy2: 7 }]);
+    const obj = { objectPosition: { x: -1, y: 12 }, objectID: 99, gps: 23, vin: 'private' };
+    obj.self = obj;
+    assert.deepStrictEqual(rawSample({ id: 'objects' }, obj), { 'objectPosition.x': -1, 'objectPosition.y': 12 });
+    assert.deepStrictEqual(rawSample({ id: 'lateral' }, { lsaState: 'FOLLOW_PRIVATE' }), {});
+}
+
+async function upload() {
+    for (const url of ['', 'http://a', 'https://u:p@a', 'https://a/?q=1', 'https://a/#x', 'https://a:65536'])
+        assert.strictEqual(endpoint(url), null);
+    const actions = {}, messages = {};
+    const ui = {
+        onClick(name, fn) { actions[name] = fn; },
+        text(name, value) { messages[name] = value; },
+    };
+    let url = '', calls = 0, status = 302;
+    const body = '{"schema":2}';
+    const original = https.request;
+    https.request = (opts, cb) => {
+        calls++;
+        assert.strictEqual(opts.hostname, 'logs.example.invalid');
+        assert.strictEqual(opts.port, '8443');
+        assert.strictEqual(opts.path, '/adas');
+        assert.strictEqual(opts.method, 'POST');
+        assert(opts.rejectUnauthorized);
+        assert.strictEqual(opts.headers['Content-Type'], 'application/json');
+        const req = new EventEmitter();
+        req.end = data => {
+            assert.strictEqual(data, body);
+            setImmediate(() => status ? cb({ statusCode: status, destroy() {} }) : req.emit('error', Error('private')));
+        };
+        return req;
+    };
+    try {
+        wireSettings({ ui, settings: { get: () => url } }, () => {}, () => body);
+        await actions.BTN_SEND();
+        assert(messages.RESULT.includes('保存済み'));
+        assert.strictEqual(calls, 0);
+        url = 'https://logs.example.invalid:8443/adas';
+        await Promise.all([actions.BTN_SEND(), actions.BTN_SEND()]);
+        assert.strictEqual(calls, 1);
+        assert(messages.RESULT.includes('失敗'));
+        status = 0;
+        await actions.BTN_SEND();
+        assert(messages.RESULT.includes('失敗') && !messages.RESULT.includes('private'));
+        status = 204;
+        await actions.BTN_SEND();
+        assert.strictEqual(messages.RESULT, '送信完了');
+        assert.strictEqual(calls, 3);
+    } finally { https.request = original; }
+}
+
+function cluster() {
+    const frames = [];
+    let closed = false;
+    const socket = Object.assign(new EventEmitter(), {
+        setTimeout() {}, destroy() { closed = true; },
+        write(buf) {
+            assert.strictEqual(buf.readUInt32LE(0), buf.length - 4);
+            frames.push(buf[4] === 74 ? JSON.parse(buf.toString('utf8', 5)) : buf);
+            return true;
+        },
+    });
+    const update = createCluster(() => socket);
+    update(null);
+    assert.strictEqual(frames.length, 0);
+    update(28.5);
+    assert.strictEqual(frames[0].op, 'hello');
+    const hello = Buffer.from('0000J' + JSON.stringify({ ev: 'hello', backend: 'id7', proto: 1, targets: 'map:1088x480,panel:1920x720' }));
+    hello.writeUInt32LE(hello.length - 4, 0);
+    socket.emit('data', hello.slice(0, 3));
+    socket.emit('data', hello.slice(3));
+    const layer = frames[1];
+    assert.deepStrictEqual([layer.target, layer.class, layer.contend, layer.exclusive, layer.guide_hold, layer.yield],
+        ['map', 'overlay', 0, 0, 0, 1]);
+    assert(layer.x >= 220 && layer.x + layer.w < 368 && layer.y + layer.h <= 406);
+    update(28.5);
+    assert.strictEqual(frames[2][4], 70);
+    assert(frames[2].slice(19).equals(badge(28.5).pixels()));
+    update(null);
+    assert(closed);
+    createCluster(() => { throw Error('missing'); })(12);
+    createCluster(() => socket)(12);
+    socket.emit('error', Error('missing'));
+}
+
+(async () => {
+    await diagnostics();
+    await upload();
+    cluster();
+    console.log('PASS: raw diagnostics, HTTPS opt-in and retry, map protocol and disconnect');
+})().catch(e => { console.error(e); process.exitCode = 1; });

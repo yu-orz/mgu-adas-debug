@@ -1,6 +1,7 @@
 'use strict';
 
 const { FEEDS, sample } = require('./feeds');
+const { rawSample } = require('./diagnostics');
 const PER_FEED = 16;
 const RECORD_MS = 250;
 const FLUSH_MS = 2000;
@@ -14,7 +15,7 @@ function monotonicMs() {
 function rows(enabled) {
     return new Map(FEEDS.map((feed) => [feed.id, {
         health: enabled.has(feed.id) ? 'idle' : 'omitted', seen: 0, usable: 0, latest: null, last: -Infinity,
-        loggedAt: -Infinity, records: [], next: 0,
+        receivedAtMs: null, lostAtMs: null, raw: {}, schemaMismatch: false, loggedAt: -Infinity, records: [], next: 0,
     }]));
 }
 
@@ -28,6 +29,18 @@ function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEE
     let phase = 'idle', current = null, error = null;
     let state = rows(enabled);
 
+    function sources() {
+        return FEEDS.map(({ id }) => {
+            const { health, seen, usable, receivedAtMs, lostAtMs, schemaMismatch, raw } = state.get(id);
+            return { id, health, received: seen > 0, seen, usable, receivedAtMs, lostAtMs, schemaMismatch, raw };
+        });
+    }
+
+    function changed(run) {
+        run.dirty = true;
+        if (!run.timer) run.timer = setTimeout(() => { if (!flush(run)) stop('log'); }, FLUSH_MS);
+    }
+
     function flush(run) {
         clearTimeout(run.timer);
         run.timer = null;
@@ -39,7 +52,7 @@ function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEE
         // Order by monotonic receipt (app wall clock can step backwards).
         all.sort((a, b) => a.tick - b.tick || a.order - b.order);
         try {
-            save(all);
+            save(all, sources());
             run.dirty = false;
             return true;
         } catch (e) { return false; }
@@ -75,47 +88,57 @@ function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEE
         return false;
     }
 
-    function receive(run, feed, payload, decoder) {
+    function receive(run, feed, payload, decoder, lost) {
         if (!active(run)) return;
         const cell = state.get(feed.id);
         if (!cell || cell.health === 'failed') return;
+        if (lost) {
+            cell.latest = null;
+            if (feed.id === 'brake') state.get('stage').latest = null;
+            cell.lostAtMs = Date.now();
+            changed(run);
+            return;
+        }
         const values = sample(feed, payload, decoder);
         if (feed.id === 'brake' && !(values && values.on)) state.get('stage').latest = null;
         if (!active(run)) return;
         if (cell.seen < Number.MAX_SAFE_INTEGER) cell.seen++;
-        if (!values) {
-            cell.latest = null;
-            return;
-        }
-        if (cell.usable < Number.MAX_SAFE_INTEGER) cell.usable++;
+        if (values && cell.usable < Number.MAX_SAFE_INTEGER) cell.usable++;
         const at = now();
         cell.latest = values;
         cell.last = at;
-        if (at - cell.loggedAt < RECORD_MS) return;
+        cell.receivedAtMs = Date.now();
+        changed(run);
+        const raw = rawSample(feed, payload);
+        const edge = feed.brake && JSON.stringify(raw) !== JSON.stringify(cell.raw);
+        cell.raw = raw;
+        if (!edge && at - cell.loggedAt < RECORD_MS) return;
         cell.loggedAt = at;
-        cell.records[cell.next] = { feed: feed.id, tick: at, order: run.order++, receivedAtMs: Date.now(), values };
+        cell.records[cell.next] = { feed: feed.id, tick: at, order: run.order++, receivedAtMs: cell.receivedAtMs, raw, values };
         cell.next = (cell.next + 1) % PER_FEED;
-        run.dirty = true;
-        if (!run.timer) run.timer = setTimeout(() => { if (!flush(run)) stop('log'); }, FLUSH_MS);
     }
 
     function start() {
         if (current || !groups.size || eligible() !== true) return false;
-        try { save([]); } catch (e) {
+        state = rows(enabled);
+        state.forEach(cell => { if (cell.health !== 'omitted') cell.health = 'setup'; });
+        try { save([], sources()); } catch (e) {
             error = 'log';
             phase = 'error';
             return false;
         }
         const run = { handles: [], order: 0, dirty: false, timer: null, stopping: false };
         current = run;
-        state = rows(enabled);
         error = null;
         phase = 'running';
-        state.forEach((cell) => { if (cell.health !== 'omitted') cell.health = 'setup'; });
+        changed(run);
         for (const feeds of groups.values()) {
             try {
-                run.handles.push(subscribe(feeds, (feed, payload, decoder) => receive(run, feed, payload, decoder), (feed, ok, cleanupUnknown) => {
+                run.handles.push(subscribe(feeds, (feed, payload, decoder, lost) => receive(run, feed, payload, decoder, lost),
+                    (feed, ok, cleanupUnknown, mismatch) => {
                     if (!active(run)) return;
+                    changed(run);
+                    state.get(feed.id).schemaMismatch = !!mismatch;
                     if (cleanupUnknown) {
                         feeds.forEach((failed) => { state.get(failed.id).health = 'failed'; });
                         stop();

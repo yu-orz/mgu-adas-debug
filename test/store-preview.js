@@ -12,9 +12,15 @@ const source = path.join(stage, 'source');
 const data = path.join(stage, 'data');
 const rhmi = path.join(stage, 'rhmiData');
 const uuid = require(path.join(rhmi, 'application.json')).application.entryPoints[0].uuid;
-const state = require(path.join(rhmi, 'uiDescriptions/ID7/uiDescription.json')).containers['1'];
-const controls = { MAIN: new EventEmitter() };
-for (const c of Object.values(state.components)) controls[c.name] = new EventEmitter();
+const states = require(path.join(rhmi, 'uiDescriptions/ID7/uiDescription.json')).containers;
+const controls = {};
+for (const state of Object.values(states)) {
+    controls[state.name] = new EventEmitter();
+    for (const c of Object.values(state.components)) {
+        controls[c.name] = new EventEmitter();
+        controls[c.name].setValue = (row, key, value) => { controls[c.name][key] = value; };
+    }
+}
 const frames = [], titles = [], handles = new Set();
 
 const version = require(path.join(source, 'package.json')).version;
@@ -46,6 +52,8 @@ class OnlineApp extends EventEmitter {
     async start() {
         this.rhmiApplication = Object.assign(new EventEmitter(), {
             getByName: name => controls[name],
+            async openState(name) { controls[name].emit('visible', { visible: true }); },
+            async closeState(name) { controls[name].emit('visible', { visible: false }); },
             getResourceBundle: () => bundle,
             async mapEntryState(id, screen) { assert.strictEqual(screen, controls.MAIN); mapped = id; },
             async openEntryState(id) { assert.strictEqual(id, mapped); assert.strictEqual(updates, opened + 1); opened++; },
@@ -128,7 +136,27 @@ async function waitFor(test) {
         await waitFor(() => titles.includes('ADAS v' + version + ' RUNNING 0/' + total));
         controls.BTN_STOP.emit('action');
         await waitFor(() => titles.includes('ADAS v' + version + ' STOPPED'));
-        assert.deepStrictEqual(JSON.parse(fs.readFileSync(log)).records, []);
+        const dataLog = JSON.parse(fs.readFileSync(log));
+        assert.deepStrictEqual(dataLog.records, []);
+        assert.strictEqual(dataLog.sources.filter(s => s.health === 'failed' && !s.received).length, total);
+        if (scenario === 'full') {
+            controls.BTN_SETTINGS.emit('action');
+            await waitFor(() => controls.DESTINATION.Text === '送信先未設定');
+            controls.BTN_SEND.emit('action');
+            await waitFor(() => controls.RESULT.Text && controls.RESULT.Text.includes('adas-capture.json'));
+            assert.strictEqual(controls.SET_CLUSTERGAP.eParam_RowSelected, false);
+            controls.SET_CLUSTERGAP.emit('action');
+            await waitFor(() => controls.SET_CLUSTERGAP.eParam_RowSelected === true);
+            controls.BTN_URL.emit('action');
+            await waitFor(() => controls.DRAFT.Text === 'https://');
+            controls.CHAR_0.emit('action');
+            await waitFor(() => controls.DRAFT.Text === 'https://a');
+            controls.SAVE_URL.emit('action');
+            await waitFor(() => controls.DESTINATION.Text === 'https://a');
+            const prefs = JSON.parse(fs.readFileSync(path.join(data, 'settings.json')));
+            assert.strictEqual(prefs.uploadUrl, 'https://a');
+            assert.strictEqual(prefs.clusterGap, true);
+        }
     }
     assert.strictEqual(opened, 1);
 })().then(() => {
