@@ -112,7 +112,7 @@ async function expect(name, predicate) {
             const name = target === 'map' ? 'cluster' : target;
             fs.writeFileSync(path.join(out, name + '.png'), badge(28.5, box, trip).png());
         }
-        assert(titles.includes('ADAS v0.8.0 RUNNING 22/22'));
+        assert(titles.includes('ADAS v0.8.1 RUNNING 22/22'));
         emit.get('front')({});
         emit.get('gap')(null);
         emit.get('acc')({ activeCruiseControl: { symbolACC: 'LDM_CAR_OFF', bars: 0 } });

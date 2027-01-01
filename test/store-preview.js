@@ -161,7 +161,7 @@ async function waitFor(test) {
             controls.CHAR_0.emit('action');
             await waitFor(() => controls.DRAFT.Text === 'https://a');
             controls.SAVE_URL.emit('action');
-            await waitFor(() => controls.DESTINATION.Text === 'https://a');
+            await waitFor(() => controls.DESTINATION.Text === '設定済み（a）');
             const prefs = JSON.parse(fs.readFileSync(path.join(data, 'settings.json')));
             assert.strictEqual(prefs.uploadUrl, 'https://a');
             assert.strictEqual(prefs.clusterGap, 'off');

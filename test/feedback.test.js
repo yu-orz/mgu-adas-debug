@@ -3,7 +3,7 @@
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const https = require('https');
-const { endpoint, wireSettings, gapTarget, clusterItems } = require('../apps/adas_debug/settings');
+const { endpoint, postJson, wireSettings, gapTarget, clusterItems } = require('../apps/adas_debug/settings');
 const { createCluster, badge } = require('../apps/adas_debug/cluster');
 const { createCapture } = require('../apps/adas_debug/capture');
 const { FEEDS, subscribeFeedGroup } = require('../apps/adas_debug/feeds');
@@ -85,6 +85,128 @@ async function upload() {
         assert.strictEqual(messages.RESULT, '送信完了');
         assert.strictEqual(calls, 3);
     } finally { https.request = original; }
+}
+
+async function jsonRequests() {
+    const original = https.request;
+    const url = endpoint('https://logs.example.invalid/pair/start');
+    const body = { app: 'adas' };
+    let status = 200, response = '{"message":"成功"}', destroyed;
+    https.request = (opts, cb) => {
+        assert.strictEqual(opts.hostname, url.hostname);
+        assert.strictEqual(opts.path, url.pathname);
+        assert.strictEqual(opts.method, 'POST');
+        assert.strictEqual(opts.rejectUnauthorized, true);
+        assert.strictEqual(opts.headers['Content-Type'], 'application/json');
+        assert.strictEqual(opts.headers['Content-Length'], Buffer.byteLength(JSON.stringify(body)));
+        const req = new EventEmitter();
+        req.end = data => {
+            assert.strictEqual(data, JSON.stringify(body));
+            const res = new EventEmitter();
+            res.statusCode = status;
+            res.destroy = () => { destroyed = true; };
+            destroyed = false;
+            cb(res);
+            if (!response) return res.emit('aborted');
+            const bytes = Buffer.from(response);
+            if (!destroyed) res.emit('data', bytes.slice(0, 14));
+            if (!destroyed) res.emit('data', bytes.slice(14));
+            if (!destroyed) res.emit('end');
+        };
+        return req;
+    };
+    try {
+        assert.deepStrictEqual(await postJson(url, body), { message: '成功' });
+        status = 302;
+        assert.strictEqual(await postJson(url, body), null);
+        status = 200;
+        response = '{';
+        assert.strictEqual(await postJson(url, body), null);
+        response = JSON.stringify('あ'.repeat(6000));
+        assert.strictEqual(await postJson(url, body), null);
+        assert(destroyed);
+        response = null;
+        const error = await postJson(url, body).catch(e => e);
+        assert.strictEqual(error.message, 'network');
+    } finally { https.request = original; }
+}
+
+async function pairing() {
+    const host = 'mgu-debug.p-yamasoft.jp';
+    const base = 'https://' + host;
+    const start = { ok: true, pairing_id: 'dummy-pair-id', code: '012345', expires_in: 10 };
+    const approved = { ok: true, status: 'approved', ingest_url: base + '/ingest/adas/DUMMY_TOKEN' };
+    const pending = { ok: true, status: 'pending' };
+    const actions = {}, messages = {}, writes = [], calls = [];
+    let time = 0, replies = [], sends = 0, saved = 'https://logs.example.invalid/old';
+    const ui = {
+        open(name) { assert.strictEqual(name, 'EDITOR'); },
+        onClick(name, fn) { actions[name] = fn; },
+        text(name, value) { messages[name] = value; },
+    };
+    const settings = {
+        get() { return saved; },
+        set(key, value, by) { writes.push([key, value, by]); saved = value; },
+    };
+    wireSettings({ ui, settings }, () => {}, () => '{}', async () => { sends++; }, {
+        now: () => time,
+        async delay(ms) { time += ms; },
+        async postJson(url, body) {
+            calls.push([time, url.href, body, messages.RESULT]);
+            const reply = replies.shift();
+            if (reply instanceof Error) throw reply;
+            return reply;
+        },
+    });
+    for (const invalid of [null, Error('offline'), { code: '12345' }, { code: 123456 },
+        { pairing_id: '' }, { pairing_id: 'x'.repeat(129) }, { ok: 1 }]) {
+        replies = [invalid && !(invalid instanceof Error) ? Object.assign({}, start, invalid) : invalid];
+        calls.length = 0;
+        await actions.BTN_PAIR();
+        assert.strictEqual(calls.length, 1);
+        assert(messages.RESULT.includes('失敗') && messages.RESULT.includes('もう一度'));
+    }
+    for (const reply of [null, { ok: true, status: 'expired' }, Object.assign({}, approved, { ok: false }),
+        Object.assign({}, approved, { ingest_url: 'https://other.invalid/ingest/adas/DUMMY_TOKEN' }),
+        Object.assign({}, approved, { ingest_url: base + '/ingest/other/DUMMY_TOKEN' }),
+        Object.assign({}, approved, { ingest_url: base + '/ingest/adas/../other/DUMMY_TOKEN' })]) {
+        replies = [start, reply];
+        calls.length = 0;
+        await actions.BTN_PAIR();
+        assert.strictEqual(calls.length, 2);
+        assert(messages.RESULT.includes('失敗'));
+    }
+    for (const seconds of [0, 7, 600, 'invalid', undefined]) {
+        time = 0;
+        replies = [Object.assign({}, start, { expires_in: seconds })].concat(Array(100).fill(Error('offline')));
+        await actions.BTN_PAIR();
+        assert.strictEqual(time, seconds === 0 ? 1000 : seconds === 7 ? 7000 : 300000);
+        assert(messages.RESULT.includes('期限切れ'));
+    }
+    assert.deepStrictEqual(writes, []);
+    assert.strictEqual(saved, 'https://logs.example.invalid/old');
+    await actions.BTN_URL();
+    assert.strictEqual(messages.DRAFT, saved);
+
+    calls.length = 0;
+    time = 0;
+    replies = [start, pending, Error('offline'), approved];
+    await Promise.all([actions.BTN_PAIR(), actions.BTN_PAIR(), actions.BTN_SEND()]);
+    const prompt = 'スマホで mgu-debug.p-yamasoft.jp/pair を開き、コード 012345 を入力してください';
+    assert.deepStrictEqual(calls, [
+        [0, base + '/pair/start', { app: 'adas' }, 'ペアリング開始中…'],
+        [3000, base + '/pair/poll', { pairing_id: start.pairing_id }, prompt],
+        [6000, base + '/pair/poll', { pairing_id: start.pairing_id }, prompt],
+        [9000, base + '/pair/poll', { pairing_id: start.pairing_id }, prompt],
+    ]);
+    assert.deepStrictEqual(writes, [['uploadUrl', approved.ingest_url, 'user']]);
+    assert.strictEqual(messages.RESULT, 'ペアリング完了');
+    assert.strictEqual(messages.DESTINATION, '設定済み（' + host + '）');
+    await actions.BTN_URL();
+    assert.strictEqual(messages.DRAFT, 'https://');
+    assert.strictEqual(sends, 0);
+    await actions.BTN_SEND();
+    assert.strictEqual(sends, 1);
 }
 
 function cluster() {
@@ -202,6 +324,8 @@ function cluster() {
 (async () => {
     await diagnostics();
     await upload();
+    await jsonRequests();
+    await pairing();
     cluster();
-    console.log('PASS: raw diagnostics, HTTPS opt-in and retry, gap migration, map/HUD frames and disconnect');
+    console.log('PASS: raw diagnostics, HTTPS opt-in, pairing and retry, gap migration, map/HUD frames and disconnect');
 })().catch(e => { console.error(e); process.exitCode = 1; });

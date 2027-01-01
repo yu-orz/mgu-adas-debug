@@ -2,7 +2,7 @@
   "id": "adas_debug",
   "title": "運転支援モニター",
   "description": "車線・周辺車両、車速、ACC、標識とブレーキの推定表示（読み取り専用）",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "vendor": "yu-orz",
   "license": "UNLICENSED",
   "loggingId": "OAJ3",
@@ -45,6 +45,7 @@
       "settings": [
         ["button", "BTN_GAP", "表示先　オフ"],
         ["button", "BTN_ITEMS", "表示項目　距離"],
+        ["button", "BTN_PAIR", "サーバーとペアリング"],
         ["button", "BTN_URL", "送信先 URL を編集"],
         ["text", "DESTINATION", "未設定"],
         ["button", "BTN_SEND", "デバッグログを送信"],
