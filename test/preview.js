@@ -20,7 +20,7 @@ const buttons = {};
 for (const state of Object.values(JSON.parse(description).containers)) {
     for (const control of Object.values(state.components)) buttons[control.name] = new EventEmitter();
 }
-for (const name of ['BTN_START', 'BTN_STOP', 'MAIN_GFX', 'BTN_SETTINGS', 'BTN_SEND', 'BTN_GAP']) {
+for (const name of ['BTN_START', 'BTN_STOP', 'MAIN_GFX', 'BTN_SETTINGS', 'BTN_SEND', 'BTN_GAP', 'BTN_ITEMS']) {
     assert(description.includes(name));
     buttons[name] = new EventEmitter();
 }
@@ -74,7 +74,13 @@ async function expect(name, predicate) {
 
 (async () => {
     let app;
-    kit.run = impl => { app = impl.start({ spec: kit.loadSpec(), ui, signals, dataDir, log }); };
+    const prefs = { clusterGap: 'hud', clusterItems: 'both' };
+    const settings = { get: key => prefs[key] };
+    let overlay;
+    require(path.join(runtime, 'cluster')).createCluster = () => (distance, target, trip) => {
+        overlay = target ? { distance, target, trip } : null;
+    };
+    kit.run = impl => { app = impl.start({ spec: kit.loadSpec(), ui, signals, dataDir, log, settings }); };
     require(path.join(runtime, 'app'));
     try {
         ui._setFocus('MAIN', false);
@@ -93,8 +99,20 @@ async function expect(name, predicate) {
         emit.get('yaw')(7.8);
         for (const id of Object.keys(samples)) emit.get(id)(samples[id]);
         await expect('received', d => d.speed === 50 && d.state === 'オン' && d.level === 2 && d.assist && d.distance === 28.5);
-        fs.writeFileSync(path.join(out, 'cluster.png'), require(path.join(runtime, 'cluster')).badge(28.5).png());
-        assert(titles.includes('ADAS v0.7.0 RUNNING 20/20'));
+        await new Promise(resolve => setTimeout(resolve, 280));
+        assert.strictEqual(overlay.target, 'hud');
+        assert.strictEqual(overlay.distance, 28.5);
+        assert.strictEqual(overlay.trip.odo, 23817);
+        assert.strictEqual(overlay.trip.start, '09:42');
+        const { badge, placement } = require(path.join(runtime, 'cluster'));
+        const trip = { odo: models[models.length - 1].odo, start: '09:15', duration: '00:27' };
+        assert.strictEqual(trip.odo, 23817);
+        for (const target of ['map', 'hud']) {
+            const box = placement(target, 'map:1088x480,hud:480x240', true);
+            const name = target === 'map' ? 'cluster' : target;
+            fs.writeFileSync(path.join(out, name + '.png'), badge(28.5, box, trip).png());
+        }
+        assert(titles.includes('ADAS v0.8.0 RUNNING 22/22'));
         emit.get('front')({});
         emit.get('gap')(null);
         emit.get('acc')({ activeCruiseControl: { symbolACC: 'LDM_CAR_OFF', bars: 0 } });
@@ -102,12 +120,16 @@ async function expect(name, predicate) {
         ui._setVisible('MAIN', false);
         ui._setVisible('MAIN', true);
         await expect('stopped', d => d.status === '停止済み' && d.speed === null && d.code === undefined);
+        assert.strictEqual(overlay, null);
         const saved = fs.readFileSync(path.join(dataDir, 'adas-capture.json'), 'utf8');
         assert(!saved.includes('SYNTHETIC_TEST_ID'));
         assert.deepStrictEqual(JSON.parse(saved).records.find(r => r.feed === 'acc').values, { symbolACC: 1, bars: 3 });
         assert.strictEqual(closed, opened);
         buttons.BTN_START.emit('action');
         await expect('restart', d => d.debug.includes('ACC 待機 0'));
+        await new Promise(resolve => setTimeout(resolve, 280));
+        assert.strictEqual(overlay.trip.odo, undefined);
+        assert.strictEqual(overlay.trip.start, '09:42');
         ui._setFocus('MAIN', false);
         emit.get('acc')({ activeCruiseControl: true });
         await expect('focus-lost', d => d.status === '停止済み' && d.debug.includes('ACC 停止 0'));

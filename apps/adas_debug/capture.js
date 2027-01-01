@@ -19,7 +19,7 @@ function rows(enabled) {
     }]));
 }
 
-function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEEDS) {
+function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEEDS, syncClock) {
     const enabled = new Set(feeds.map((feed) => feed.id));
     const groups = new Map();
     feeds.forEach((feed) => {
@@ -105,6 +105,7 @@ function createCapture(subscribe, eligible, save, now = monotonicMs, feeds = FEE
         if (cell.seen < Number.MAX_SAFE_INTEGER) cell.seen++;
         if (values && cell.usable < Number.MAX_SAFE_INTEGER) cell.usable++;
         const at = now();
+        if (feed.id === 'clock' && values && syncClock) syncClock(values.seconds);
         cell.latest = values;
         cell.last = at;
         cell.receivedAtMs = Date.now();

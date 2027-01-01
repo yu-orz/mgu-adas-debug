@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for name in ('kit/signals.js', 'glyphs.pack', 'dashboard.js', 'fallback.js', 'LICENSE', 'NOTICE'):
             assert 'package/javascript/' + name in files
         manifest = json.load(archive.extractfile('package/manifest.json'))
-        assert len(spec['signals']) == 18 and spec['version'] == '0.7.0'
+        assert len(spec['signals']) == 19 and spec['version'] == '0.8.0'
         ui = 'package/rhmiData/uiDescriptions/ID7/'
         xml = archive.extractfile(ui + 'application.xml').read()
         assert b'LT_State_Laptimer' in xml and b'LT_Label_1Graphic_Scalable' in xml

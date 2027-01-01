@@ -40,6 +40,11 @@ const FEEDS = [
         name: 'RecognitionTrafficLightCamera', ttl: 1000, event: true },
     { id: 'kind', label: '車種', iface: 'de.bmw.dass.GapVehicleAhead',
         name: 'DataFrontVehicleExtended', ttl: 1000 },
+    { id: 'odo', label: 'ODO', iface: 'de.bmw.infotainment.KombiIF', name: 'statusRangeTankStatus',
+        members: ['mileageKilometre'], max: 16777214, ttl: Infinity },
+    { id: 'clock', label: 'TIME', iface: 'de.bmw.infotainment.KombiIF', name: 'statusShowTimeDate',
+        members: ['displayHour', 'displayMinute', 'displaySecond', 'statusDisplayClockTimeDate',
+            'displayDateYear', 'displayDateMonth', 'displayDateDay'] },
 ];
 
 function packagedFeeds(manifest) {
@@ -87,6 +92,17 @@ function sample(feed, payload, decoder) {
         if (!feed.members && feed.id !== 'acc') return decode(feed.id, payload);
         if (Array.isArray(payload)) return null;
         if (feed.id === 'acc') return accFields(payload);
+        if (feed.id === 'clock') {
+            const [h, m, s = 0, status, year, month, day] = feed.members.map(key => member(payload, key));
+            // Reject uninitialized date structs, but accept time-only notifications.
+            if (year !== undefined || month !== undefined || day !== undefined) {
+                if (!unsigned(year, 2099) || year < 2020 || !unsigned(month, 12) || !month ||
+                    !unsigned(day, 31) || !day || new Date(Date.UTC(year, month - 1, day)).getUTCDate() !== day) return null;
+            }
+            if (!unsigned(h, 23) || !unsigned(m, 59) || !unsigned(s, 59) ||
+                (status !== undefined && !unsigned(status, 14))) return null;
+            return { seconds: h * 3600 + m * 60 + s };
+        }
         const values = feed.id === 'front' ? decode('front', payload) : {};
         for (const name of feed.members) {
             const v = member(payload, name);

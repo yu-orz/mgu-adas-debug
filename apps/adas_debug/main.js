@@ -31,6 +31,7 @@ mgu.run({
 });
 
 function startDashboard(ctx) {
+    const trip = require('./trip').createTrip();
     const { createCapture } = require('./capture');
     const { createLog } = require('./local-log');
     const { packagedFeeds, subscribeFeedGroup } = require('./feeds');
@@ -53,15 +54,19 @@ function startDashboard(ctx) {
             // Only send this process's last successfully committed, filtered JSON.
             snapshot = null;
             snapshot = save(records, sources);
-        }, undefined, feeds);
+        }, undefined, feeds, trip.sync);
     const cluster = require('./cluster').createCluster();
     const stop = () => { cluster(null); capture.stop(); };
-    const { wireSettings, gapTarget } = require('./settings');
+    const { wireSettings, gapTarget, clusterItems } = require('./settings');
     wireSettings(ctx, stop, () => snapshot);
     const meter = setInterval(() => {
         const target = gapTarget(ctx.settings && ctx.settings.get('clusterGap'));
         if (target === 'off' || !eligible()) return cluster(null);
-        cluster(require('./dashboard').interpret(capture.summary()).distance, target);
+        const summary = capture.summary();
+        if (summary.phase !== 'running') return cluster(null);
+        const items = clusterItems(ctx.settings.get('clusterItems'));
+        const model = require('./dashboard').interpret(summary);
+        cluster(items === 'trip' ? null : model.distance, target, items === 'gap' ? null : trip.read(model.odo));
     }, 250);
     const display = createDisplay(ctx, capture);
     ui.onVisible((name, visible) => {

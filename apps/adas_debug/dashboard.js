@@ -53,7 +53,7 @@ function interpret(summary) {
     const { presentClassLimitSpeed: cls, unitOfMeasurementSpeedLimit: unit, presentWithdrawalLimitSpeed: wd } = data.sign;
     const speed = cls > 0 && cls <= 30 && cls !== 29 && wd === 1 && (unit === 0 || unit === 1) ? cls * 5 : null;
     return {
-        status, title,
+        status, title, odo: data.odo.mileageKilometre,
         idle: summary.phase === 'idle',
         unavailable: total === 0,
         failed: live && summary.feeds.every(row => row.health === 'omitted' || row.health === 'failed'),
@@ -191,7 +191,7 @@ function draw(cv, d) {
 
     fit(d.status, 106, 448, 22, 195, amber);
     center('状態 / 受信数', 106, 487, 19, muted);
-    d.debug.forEach((line, i) => text(line, 222 + (i % 5) * 275, 424 + Math.floor(i / 5) * 28, 19, muted));
+    d.debug.forEach((line, i) => text(line, 222 + (i % 6) * 229, 424 + Math.floor(i / 6) * 28, 17, muted));
 }
 
 module.exports = { interpret, draw };

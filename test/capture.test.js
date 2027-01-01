@@ -68,7 +68,7 @@ function testBoundary() {
     assert.deepStrictEqual(sample(byId('objects'), { raw: big, coordinates: [1, 2], vin: 'SYNTHETIC_ID' }), {});
 }
 
-function rig(save) {
+function rig(save, syncClock) {
     let tick = 0, eligible = true;
     const opens = [], closes = [], registrations = [], callbacks = new Map();
     const setup = new Map(), native = new Map(), closeFailure = new Set();
@@ -95,7 +95,7 @@ function rig(save) {
         set() { throw new Error('no setters'); },
     };
     const capture = createCapture((feeds, receive, status) => subscribeFeedGroup(transport, feeds, receive, status),
-        () => eligible, save || (() => {}), () => tick);
+        () => eligible, save || (() => {}), () => tick, FEEDS, syncClock);
     return {
         capture, opens, closes, registrations, callbacks, setup, native, closeFailure,
         hide: () => { eligible = false; }, advance: (ms) => { tick += ms; },
@@ -316,6 +316,43 @@ async function testDashboard() {
     await flush();
 }
 
+async function testTrip() {
+    const { createTrip } = require('../apps/adas_debug/trip');
+    const { interpret } = require('../apps/adas_debug/dashboard');
+    const trip = createTrip(new Date(2027, 0, 1, 7, 8));
+    let sources;
+    const a = rig((records, state) => { sources = state; }, s => trip.sync(s, 125));
+    const odo = () => interpret(a.capture.summary()).odo;
+    a.capture.start();
+    await flush();
+    assert.strictEqual(sources.find(s => s.id === 'odo').received, false);
+    for (const patch of [{ displayHour: 24 }, { displayMinute: 60 }, { displaySecond: 60 },
+        { statusDisplayClockTimeDate: 15 }, { displayDateYear: 0, displayDateMonth: 0, displayDateDay: 0 }]) {
+        a.emit('clock', Object.assign({}, samples.clock, patch));
+    }
+    assert.deepStrictEqual(trip.read(odo(), 59), { odo: undefined, start: '07:08', duration: '00:00' });
+    a.emit('clock', { displayHour: 0, displayMinute: 1, displaySecond: 4, vin: 'PRIVATE' });
+    a.emit('clock', samples.clock);
+    assert.strictEqual(trip.read(odo(), 125).start, '23:58');
+    a.emit('odo', samples.odo);
+    a.advance(600000);
+    assert.deepStrictEqual(trip.read(odo(), 90060), { odo: 23817, start: '23:58', duration: '25:01' });
+    a.emit('odo', { mileageKilometre: 0 });
+    assert.strictEqual(odo(), 0);
+    for (const value of [-1, 1.5, '42', 16777215]) {
+        a.emit('odo', { mileageKilometre: value, vin: 'PRIVATE' });
+        assert.strictEqual(odo(), undefined);
+    }
+    a.capture.stop();
+    await flush();
+    const source = id => sources.find(s => s.id === id);
+    assert.strictEqual(source('odo').received, true);
+    assert.deepStrictEqual(source('odo').raw, { mileageKilometre: 16777215 });
+    assert.deepStrictEqual(source('clock').raw, samples.clock);
+    assert.strictEqual(source('clock').usable, 2);
+    assert(!JSON.stringify(sources).includes('PRIVATE'));
+}
+
 async function testAssistance() {
     const { interpret } = require('../apps/adas_debug/dashboard');
     const { brakeDecoder } = require('../apps/adas_debug/decode');
@@ -411,11 +448,12 @@ async function testBatch() {
     try {
         testBoundary();
         await testDashboard();
+        await testTrip();
         await testAssistance();
         await testMixedAndBounded(dir);
         await testLifecycle();
         await testBatch();
-        console.log('PASS: 20 notifier declarations, mixed outcomes, stale, bounded intake, redaction and teardown');
+        console.log('PASS: 22 notifier declarations, mixed outcomes, stale, bounded intake, redaction and teardown');
     } finally {
         for (const file of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, file));
         fs.rmdirSync(dir);

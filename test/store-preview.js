@@ -132,7 +132,7 @@ async function waitFor(test) {
     } else {
         // No native SOME/IP binding. Every declared proxy must fail independently.
         await waitFor(() => fs.existsSync(log) && frames.some(f => !f.png.equals(frames[0].png)));
-        const total = scenario === 'no-acc' ? 1 : 20;
+        const total = scenario === 'no-acc' ? 1 : 22;
         await waitFor(() => titles.includes('ADAS v' + version + ' RUNNING 0/' + total));
         controls.BTN_STOP.emit('action');
         await waitFor(() => titles.includes('ADAS v' + version + ' STOPPED'));
@@ -144,11 +144,17 @@ async function waitFor(test) {
             await waitFor(() => controls.DESTINATION.Text === '送信先未設定');
             controls.BTN_SEND.emit('action');
             await waitFor(() => controls.RESULT.Text && controls.RESULT.Text.includes('adas-capture.json'));
-            assert.strictEqual(controls.BTN_GAP.Text, '先行車距離　オフ');
+            assert.strictEqual(controls.BTN_GAP.Text, '表示先　オフ');
             for (const [target, label] of [['map', 'メーター（map）'], ['hud', 'HUD'], ['off', 'オフ']]) {
                 controls.BTN_GAP.emit('action');
-                await waitFor(() => controls.BTN_GAP.Text === '先行車距離　' + label);
+                await waitFor(() => controls.BTN_GAP.Text === '表示先　' + label);
                 assert.strictEqual(JSON.parse(fs.readFileSync(path.join(data, 'settings.json'))).clusterGap, target);
+            }
+            assert.strictEqual(controls.BTN_ITEMS.Text, '表示項目　距離');
+            for (const [mode, label] of [['trip', 'オド＋開始・経過'], ['both', '両方'], ['gap', '距離']]) {
+                controls.BTN_ITEMS.emit('action');
+                await waitFor(() => controls.BTN_ITEMS.Text === '表示項目　' + label);
+                assert.strictEqual(JSON.parse(fs.readFileSync(path.join(data, 'settings.json'))).clusterItems, mode);
             }
             controls.BTN_URL.emit('action');
             await waitFor(() => controls.DRAFT.Text === 'https://');

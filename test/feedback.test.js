@@ -3,7 +3,7 @@
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const https = require('https');
-const { endpoint, wireSettings, gapTarget } = require('../apps/adas_debug/settings');
+const { endpoint, wireSettings, gapTarget, clusterItems } = require('../apps/adas_debug/settings');
 const { createCluster, badge } = require('../apps/adas_debug/cluster');
 const { createCapture } = require('../apps/adas_debug/capture');
 const { FEEDS, subscribeFeedGroup } = require('../apps/adas_debug/feeds');
@@ -94,6 +94,7 @@ function cluster() {
     for (const value of [false, undefined, null, 'off', 'panel', 'true', 1, ['map'], {}])
         assert.strictEqual(gapTarget(value), 'off');
 
+    for (const value of [undefined, true, ['trip'], 'invalid']) assert.strictEqual(clusterItems(value), 'gap');
     const sockets = [];
     const update = createCluster(() => {
         const s = Object.assign(new EventEmitter(), {
@@ -109,9 +110,9 @@ function cluster() {
         sockets.push(s);
         return s;
     });
-    function hello(target, targets) {
+    function hello(target, targets, trip) {
         const count = sockets.length;
-        update(28.5, target);
+        update(28.5, target, trip);
         assert.strictEqual(sockets.length, count + 1);
         const s = sockets[count];
         assert.strictEqual(s.frames[0].op, 'hello');
@@ -161,6 +162,27 @@ function cluster() {
         }
         previous = s;
     }
+    const trip = { odo: 23817, start: '09:15', duration: '00:27' };
+    for (const target of ['hud', 'map']) {
+        const s = hello(target, targets + ',hud:480x240', trip);
+        const layer = s.frames[1];
+        assert.deepStrictEqual([layer.target, layer.exclusive, layer.contend, layer.yield], [target, 0, 0, 1]);
+        assert.deepStrictEqual([layer.w, layer.h], target === 'hud' ? [280, 70] : [204, 52]);
+        update(28.5, target, trip);
+        s.emit('drain');
+        update(null, target, trip);
+        assert(!s.closed);
+        assert(s.frames[3].slice(19).equals(badge(null, layer, trip).pixels()));
+        assert(!s.frames[3].equals(s.frames[2]));
+        s.emit('drain');
+        update(null, target, trip);
+        assert.strictEqual(s.frames.length, 4);
+        update(null, target, Object.assign({}, trip, { duration: '00:28' }));
+        assert.strictEqual(s.frames.length, 5);
+        update(null);
+        assert(s.closed);
+    }
+    assert(hello('hud', 'hud:240x120', trip).closed);
     const again = hello('map', targets);
     assert(previous.closed);
     check(again, 'map');

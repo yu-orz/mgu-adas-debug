@@ -11,6 +11,8 @@ function loadConfig(iface) {
 const line = y => ({ pointSegment1: { y, commonPoint2DInvalidFlags: 0 }, modelQualifier: 0,
     statusMeasurement: 1, existenceProbability: 0.95 });
 const samples = {
+    odo: { mileageKilometre: 23817, vin: 'SYNTHETIC_TEST_ID' },
+    clock: { displayHour: 9, displayMinute: 42, displaySecond: 45, statusDisplayClockTimeDate: 0 },
     brake: { dummy2: 7 }, stage: { statusBrakingDriver: 19 },
     velocity: { speedVehicleCentreOfGravity: 2624 },
     dds2: { ldmSetSpeed: { ldmSetSpeedValue: 50, ldmSetSpeedColour: 1 } },

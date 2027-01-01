@@ -33,6 +33,10 @@ function gapTarget(value) {
     return value === 'hud' ? 'hud' : 'off';
 }
 
+function clusterItems(value) {
+    return value === 'trip' || value === 'both' ? value : 'gap';
+}
+
 function wireSettings(ctx, stop, snapshot, send = post) {
     const { ui, settings } = ctx;
     const result = msg => ui.text('RESULT', msg);
@@ -41,16 +45,24 @@ function wireSettings(ctx, stop, snapshot, send = post) {
         (endpoint(current()) ? current() : 'URL が無効です') : '送信先未設定');
     const labels = { off: 'オフ', map: 'メーター（map）', hud: 'HUD' };
     const gap = () => gapTarget(settings.get('clusterGap'));
-    const showGap = () => ui.text('BTN_GAP', '先行車距離　' + labels[gap()]);
+    const showGap = () => ui.text('BTN_GAP', '表示先　' + labels[gap()]);
     ui.onClick('BTN_GAP', () => {
         const next = { off: 'map', map: 'hud', hud: 'off' };
         settings.set('clusterGap', next[gap()], 'user');
         return showGap();
     });
+    const items = () => clusterItems(settings.get('clusterItems'));
+    const itemLabels = { gap: '距離', trip: 'オド＋開始・経過', both: '両方' };
+    const showItems = () => ui.text('BTN_ITEMS', '表示項目　' + itemLabels[items()]);
+    ui.onClick('BTN_ITEMS', () => {
+        settings.set('clusterItems', { gap: 'trip', trip: 'both', both: 'gap' }[items()], 'user');
+        return showItems();
+    });
     let busy = false;
     ui.onClick('BTN_SETTINGS', async () => {
         stop();
         await showGap();
+        await showItems();
         await destination();
         return ui.open('SETTINGS');
     });
@@ -100,4 +112,4 @@ function wireSettings(ctx, stop, snapshot, send = post) {
     });
 }
 
-module.exports = { wireSettings, endpoint, post, gapTarget };
+module.exports = { wireSettings, endpoint, post, gapTarget, clusterItems };

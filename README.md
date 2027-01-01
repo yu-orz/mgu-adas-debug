@@ -1,17 +1,17 @@
 # 運転支援モニター（BMW ID7）
 
-2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug` です。v0.5.2 で実車表示を確認した描画経路を使い、v0.7.0 では [app.json](apps/adas_debug/app.json) から直接ダッシュボードをビルドします。
+2022年式 BMW X3 G01 LCI（Driving Assistant Professional）を想定したセンター画面用の読み取り専用アプリです。ID は `adas_debug` です。v0.5.2 で実車表示を確認した描画経路を使い、v0.8.0 では [app.json](apps/adas_debug/app.json) から直接ダッシュボードをビルドします。
 
 ## 起動とタイトル
 
-1. 静的タイトルは `ADAS BOOT v0.7.0` です。開始案内の送信後に `ADAS v0.7.0 READY` と表示します。画面を開き直したときに再描画し、表示中は内容が変わらなくても約5秒ごとに再送します。
-2. 「開始」で `RUNNING 12/20` のように購読設定の成功数と対象数を表示します。通知の受信数は画面下段で確認します。設定中も一時的に 0 件と表示されます。全件失敗時は画面の案内に従って「停止」し、`STOPPED` を確認してから再度「開始」を押します。
+1. 静的タイトルは `ADAS BOOT v0.8.0` です。開始案内の送信後に `ADAS v0.8.0 READY` と表示します。画面を開き直したときに再描画し、表示中は内容が変わらなくても約5秒ごとに再送します。
+2. 「開始」で `RUNNING 12/22` のように購読設定の成功数と対象数を表示します。通知の受信数は画面下段で確認します。設定中も一時的に 0 件と表示されます。全件失敗時は画面の案内に従って「停止」し、`STOPPED` を確認してから再度「開始」を押します。
 3. 日本語描画に失敗すると、以降は英語の簡易表示に切り替わります。開始案内、速度・ブレーキ・車間などの主要値、失敗時の案内を表示します。ボタンは車載側の日本語表示のままです。切り替え時は `data/adas_debug.log` に `ADAS switching to English display` を記録します。
 4. `DISPLAY ERROR` の後ろは PNG（画像生成）、FILE（保存）、HANDLE（リソース登録・取得）、GRAPHIC（画像設定）、RELEASE（古い画像の解放）です。応答が4秒を超えてもエラーを出します。START ERROR は初期化失敗、SAFE MODE は連続失敗による保護動作です。タイトル自体も出ない場合は Store の導入結果と `data/adas_debug.log` の starting、entry point、mapped entry、ADAS declared feeds、initialized、entry resources、open entry state、ADAS first frame sent、警告・エラーを確認します。RHMI の作成や画面オープン以前の失敗はタイトルだけでは追えません。
 
 [公開32本の比較表、kit の差分と変更根拠](docs/canvas-comparison.md)
 
-## ダッシュボード版 v0.7.0
+## ダッシュボード版 v0.8.0
 
 ![模擬信号。自車41 km/h、車間28.5 m、右逸脱、ブレーキ2段の例](docs/dashboard.png)
 
@@ -28,7 +28,7 @@
 受信時刻を単調時計で管理し、次の期限に達した値と連動する図を次の描画時（約333 ms間隔）に消します。読み取れない通知も前の値を置き換えます。変化時しか配信されない信号は、値が一定でも消えることがあります。
 
 - 500 msでブレーキ段、1秒でスイッチ、gapX、車種、境界、隣車線、物体、LCA、カメラ灯色が失効します。ブレーキはサービス喪失通知も監視します。
-- 1.5秒でgap、車速、横方向、カメラ標識、信号機表示、10秒でその他の信号が失効します。別の有効な出典がある項目は切り替えます。
+- 1.5秒でgap、車速、横方向、カメラ標識、信号機表示、10秒でオドメーターを除くその他の信号が失効します。別の有効な出典がある項目は切り替えます。
 
 ## 信号と推定の根拠
 
@@ -54,9 +54,9 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 
 1. この変更一式がGitHub上の対象ブランチに反映されていることを確認します。ローカルの未コミット変更はStoreから取得できません。
 2. Storeの **Sources → Add source** で `yu-orz/mgu-adas-debug` を追加し、**Branch** で対象ブランチを選択します。
-3. 一覧を更新し、ID7の「運転支援モニター」0.7.0を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
+3. 一覧を更新し、ID7の「運転支援モニター」0.8.0を選びます。車載側にPythonビルド環境と互換性のある純正アプリ由来のSDKが必要です。BMWのSDKや実車カタログはリポジトリに含めません。
 
-ダッシュボード版の全信号はインスタンス1です。ACCを含む20信号（18インターフェース）はすべて任意です。宣言は [app.json](apps/adas_debug/app.json) にあります。ビルド時に車載カタログを参照できる場合は信号を絞り込みます。カタログがない場合は20信号がマニフェストに残ります。宣言と実車での許可・配信は個別に確認してください。
+ダッシュボード版の全信号はインスタンス1です。ACCを含む22信号（19インターフェース）はすべて任意です。宣言は [app.json](apps/adas_debug/app.json) にあります。ビルド時に車載カタログを参照できる場合は信号を絞り込みます。カタログがない場合は22信号がマニフェストに残ります。宣言と実車での許可・配信は個別に確認してください。
 
 `READY 0/0` と「対象の信号がありません」ならビルド後の対象は0件で、開始を押しても前回ログは消えません。「すべての信号の購読に失敗」なら、宣言はありますが購読できていません。ログの `ADAS declared feeds` に対象数が出ます。
 
@@ -82,11 +82,18 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 - 通常走行で自然に ACC が減速した場合だけ同乗者が時刻を控え、手動制動時と別に記録します。比較用に同じ構造内の `statusUnitRunDSC`、`qualifierFunctionABS`（[Cluster+][dsc]）、`qualifierFunctionASC`、`qualifierFunctionFDR`（[Live Data][live]）も数値が届けば残します。これらは自動制動の判定には使いません。緊急制動を誘発しないでください。
 - `health`、`received`、`schemaMismatch`、`lostAtMs`、`raw` の順に、購読失敗・未通知・型違い・サービス喪失・値の不変を切り分けます。短い履歴のため、比較したい操作ごとに保存・送信してください。
 
-## 先行車距離の表示（メーター／HUD、初期値オフ）
+## HUD／メーターの表示（v0.8.0、初期値オフ）
 
-![メーター用の模擬画像 28.5 m](docs/cluster.png)
+v0.8.0 で総走行距離（オド）、アプリ起動時刻、経過時間を追加しました。HUD 装備の G01 では停車中に「設定」で **表示先を HUD、表示項目を「オド＋開始・経過」または「両方」** にし、戻って「開始」を押します。設定に入ると購読が止まります。
 
-停車中に「設定」を開き、「先行車距離」ボタンを押します。ボタンには現在の選択が表示され、押すたびに「オフ」→「メーター（map）」→「HUD」→「オフ」の順で切り替わります。設定画面に入ると購読が止まるので、戻って「開始」を押します。
+| HUD の模擬画像 | メーターの模擬画像 |
+|---|---|
+| ![HUD](docs/hud.png) | ![map](docs/cluster.png) |
+
+上段は総走行距離 23817 km と先行車距離 28.5 m、下段は開始時刻 09:15 と経過 27 分（+00:27）の例です。経過は時間と分で、24時間を超えても継続します。
+
+- 「表示項目」は「距離」→「オド＋開始・経過」→「両方」の順で循環します。`data/settings.json` の `clusterItems` は順に `gap`／`trip`／`both`。旧版からの更新時や不正値の場合は従来の距離のみです。
+- 「表示先」は「オフ」→「メーター（map）」→「HUD」の順で循環します。
 
 - **オフ** はセンター画面だけに表示します。
 - **メーター（map）** は中央の地図領域を使います。純正地図が使用中は待機し、Assisted Driving View（ADV、`0x111`）中は退避します。標準設定では ADV 終了の約1.5秒後に復帰します。ACC オンと ADV 表示は同義ではありません。
@@ -94,23 +101,33 @@ Speed Shiftの公開mainではREADMEに2024 G01の記録がありますが、記
 
 追加表示には ID7 用 cluster-render が必要です。未導入、接続失敗、選択先が非対応、HUD の解像度が不明またはバッジが収まらない場合はセンター画面だけを使います。HUD が使えなくてもメーターへは切り替えません。`data/settings.json` の `clusterGap` は `off`（初期値）／`map`／`hud` です。旧設定の真偽値は `true` を `map`、`false` を `off` として読み込むため、再設定は不要です。未設定・不正値はオフになります。
 
+### 信号の根拠と開始時刻
+
+[Cluster+ の宣言][kombi-spec]を参照し、`de.bmw.infotainment.KombiIF` のインスタンス 1 で次の2属性を任意購読します。どの表示設定でも「開始」から通知のみを受け、初期値の取得要求は送りません。
+
+- **ODO** は `statusRangeTankStatus.mileageKilometre`。[Cluster+][odo]、[Service][service]、[Live Data][live] に従い、0 以上 16777215 未満の整数を km として表示します。未受信、対象外、無効値は `-- km`。変化時のみの配信に備え、次の通知または購読停止まで保持します。配信が途絶えると古い値が残る可能性があります。トリップ距離や航続可能距離への置換は行いません。
+- **TIME** は [Cluster+ の購読][clock]と[時刻判定][clock-check]に基づく `statusShowTimeDate`。車両の表示時刻 `displayHour`、`displayMinute`、`displaySecond`（省略時は0秒）を使います。範囲外、`statusDisplayClockTimeDate` が15などの無効値、日付が付いていて未初期化・不正な場合は使いません。
+- 開始はアプリ起動時です。実際の発進やイグニッションは検出しません。起動時の `Date` のローカル時刻を使い、初回の有効な車両時計通知で、受信時の車両時刻から起動後の経過を引いた時刻に一度だけ補正します。通知が来なければ `Date` のままです。経過は `process.hrtime` の単調時計で計測します。停止・再開や設定変更ではリセットせず、アプリ再起動でリセットします。下段の TIME が「途絶」になっても補正済みの開始時刻は保持します。
+
 ### 純正表示との関係
 
 [cluster-render の調停仕様（Arbitration）][renderer]によると、ID7 の表示先は中央の `map`（`0x100`、1088×480）、全面の `panel`（`0x203`、1920×720）、`hud`（`0x323`／`0x373`）の3つです。`panel` は表示中に純正メディア欄（`0x200`）が退避するため使いません。
 
 1スロットに表示できるコンテンツは1つです。バッジの周囲を透明にしても、そのスロットの純正表示は置き換わります。**純正右欄を残したまま距離を重ねられるスロットは確認できていません。** 別のブレーキ表示アプリでも、表示時に右の情報欄が消えたという実車報告があります。レイアウト変更アプリの bimmer-lab「cluster_themes」や NamelsMissing「custom_cluster」は純正情報を自前で描き直しています。本アプリには右欄の再描画機能がなく、完全な共存はできません。
 
-[プロトコル][protocol]に従い、両方とも `class=overlay, exclusive=0, contend=0, guide_hold=0, yield=1` を指定します。メーターは[Cluster+ の配置][placement]を参考に中央経路と速度欄を避け、従来の左上座標 (256,374)、84×26 px、文字19 px を維持しています。HUD は上部と中央をなるべく空けるため、接続時の `hello` で受け取った解像度に合わせて下部中央に配置します。800×480、480×240 とも下端から12 px 空け、120×36 px、文字26 px で描画します。
+[プロトコル][protocol]に従い、両方とも `class=overlay, exclusive=0, contend=0, guide_hold=0, yield=1` を指定します。距離のみのメーターは[Cluster+ の配置][placement]を参考に中央経路と速度欄を避け、従来の左上座標 (256,374)、84×26 px、文字19 px を維持しています。HUD は上部と中央をなるべく空けるため、接続時の `hello` で受け取った解像度に合わせて下部中央に配置します。800×480、480×240 とも下端から12 px 空け、距離のみは120×36 px、文字26 px で描画します。オドを含む2行表示は同じ配置基準で map は204×52 px、HUD は280×70 px です。
 
-約250 msごとにセンター画面と同じ推定距離（m、小数1桁まで）を確認し、接続後の初回と表示値が変わったときに画像を送ります。距離の消失・失効、停止、画面移動、オフ、表示先の変更時には接続を閉じてレイヤーを解放します。
+約250 msごとにセンター画面と同じ推定距離（m、小数1桁まで）を確認し、接続後の初回と表示値が変わったときに画像を送ります。距離の消失・失効時は「距離」ならレイヤーを解放し、「両方」なら距離だけ消します。停止、画面移動、オフ、表示先の変更時には接続を閉じてレイヤーを解放します。
 
 ### 実車での確認手順
 
 **本バージョンのメーター／HUD 表示は実車未確認です。** 車両や renderer の版・設定によって表示や復帰のタイミングが異なる場合があります。
 
-1. 停車中に HUD 装備の有無を確認し、表示先を設定して「開始」します。走行中の確認は同乗者が行います。
+1. 停車中にアプリを起動した時刻と純正オドを控えます。1分以上待って HUD と「両方」を選び「開始」し、先行車なしでもオド・開始時刻・経過が見えるか照合します。走行中の確認は同乗者が行います。
 2. 先行車検出時に距離がセンター画面と一致するか、右欄・地図・案内・速度・警告などに干渉しないかを確認します。HUD では純正ポップアップやリスト、メーターでは ADV の表示中に退避し、終了後に復帰するかを確認します。
 3. 対象消失、値の失効、「停止」、画面移動で距離が消えるかを確認します。干渉があれば安全な場所に停車して「停止」を押し、設定をオフにしてください。
+4. 停車後、再開で上書きする前に `data/adas-capture.json` の `sources` で `odo` と `clock` の `health`、`received`、`usable`、`raw` を確認します。純正オドの増分と `mileageKilometre`、車両時計と時分秒を比較します。G01 での初回配信、更新間隔、時計の遅延、MGU のタイムゾーンとスリープ中の経過計測は未確認です。
+5. 停止・再開後も開始時刻が変わらず、オドは再受信を待つこと、アプリ再起動時には開始が更新されることを確認します。
 
 ## デバッグログの保存と送信
 
@@ -138,8 +155,8 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。本文は保存した JS
 }
 ```
 
-- `sourceDefinitions` と `sources` は全20信号を含みます。health は omitted（対象外）、setup（設定中）、awaiting（購読成功）、failed（失敗）。受信有無は received、通知回数は seen、抽出結果が null 以外の回数は usable。receivedAtMs は最終受信、lostAtMs はブレーキ系の最終サービス喪失の Unix ミリ秒で、未発生は null です。サービス喪失は受信に数えません。
-- raw は [許可した項目](apps/adas_debug/diagnostics.js) の変換前の数値・真偽値・既知の列挙名です。直接値は scalar、同名項目は最大4値、抽出不能は空オブジェクトです。操舵・ヨーの構造体内の候補名は [Live Data][live] を参照しています。VIN、物体ID、GPS位置、設定、認証情報、任意の文字列や通知全体は含めません。時刻と走行状態は含むので送信先での保管に注意してください。
+- `sourceDefinitions` と `sources` は全22信号を含みます。health は omitted（対象外）、setup（設定中）、awaiting（購読成功）、failed（失敗）。受信有無は received、通知回数は seen、抽出結果が null 以外の回数は usable。receivedAtMs は最終受信、lostAtMs はブレーキ系の最終サービス喪失の Unix ミリ秒で、未発生は null です。サービス喪失は受信に数えません。
+- raw は [許可した項目](apps/adas_debug/diagnostics.js) の変換前の数値・真偽値・既知の列挙名です。直接値は scalar、同名項目は最大4値、抽出不能は空オブジェクトです。操舵・ヨーの構造体内の候補名は [Live Data][live] を参照しています。VIN、物体ID、GPS位置、設定、認証情報、任意の文字列や通知全体は含めません。総走行距離、車両時計、走行状態は含むので送信先での保管に注意してください。
 - records は受信順で、values は表示用の抽出結果（無効なら null または空オブジェクト）です。信号ごとに通常250 ms以上の間隔、最大16件で、ブレーキ系の生値変化は間隔内でも記録します。全体64 KiBに収まる最新の連続した履歴を残し、履歴から落ちた信号も sources に最終生値を保持します。
 
 ## 未確認事項
@@ -160,7 +177,7 @@ node test/native-wire.js dist/adas_debug
 node test/preview.js dist/adas_debug
 ```
 
-Store向け出力は `dist/adas_debug@0.7.0.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。起動直後の画像は `dist/adas_debug/preview/idle.png`、受信例は `dist/adas_debug/preview/received.png`、メーター用は `dist/adas_debug/preview/cluster.png` です。
+Store向け出力は `dist/adas_debug@0.8.0.tgz` です。SDK非同梱のため、同時生成される `.mgu` 単体での導入は想定していません。最後の2テストはビルド直後の作業ディレクトリに模擬設定と画像を作ります。再実行時はビルドからやり直してください。起動直後の画像は `dist/adas_debug/preview/idle.png`、受信例は `dist/adas_debug/preview/received.png`、メーター用は `dist/adas_debug/preview/cluster.png`、HUD 用は `dist/adas_debug/preview/hud.png` です。
 
 文字を追加するときはPillowとNoto Sans CJK JP Boldを用意し、`python3 tools/assets.py` で字形とアイコンを再生成します。通常のビルドには不要です。
 
@@ -192,3 +209,8 @@ Store向け出力は `dist/adas_debug@0.7.0.tgz` です。SDK非同梱のため�
 [renderer]: https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/README.md#arbitration
 [protocol]: https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/PROTOCOL.md#L106-L116
 [placement]: https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/overlay_renderer.js#L171-L229
+[kombi-spec]: https://github.com/chyiz/idrive7-cluster-plus/blob/9738cefa18ad0e04a308b2c6628743607f562994/apps/cluster_metrics/app.json#L167-L177
+[odo]: https://github.com/chyiz/idrive7-cluster-plus/blob/9738cefa18ad0e04a308b2c6628743607f562994/apps/cluster_metrics/signals.js#L3381-L3399
+[clock]: https://github.com/chyiz/idrive7-cluster-plus/blob/9738cefa18ad0e04a308b2c6628743607f562994/apps/cluster_metrics/signals.js#L3504-L3510
+[clock-check]: https://github.com/chyiz/idrive7-cluster-plus/blob/9738cefa18ad0e04a308b2c6628743607f562994/apps/cluster_metrics/signals.js#L1056-L1093
+[service]: https://github.com/cauliflowermossgrape/idrive7-apps/blob/0a5f8bb27199cd17b13198de098e7e539512096f/apps/service/extras.js#L59-L65
